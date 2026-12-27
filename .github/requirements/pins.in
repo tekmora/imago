@@ -1,4 +1,4 @@
 # Copyright 2026 Lusoris
 # Action pin check: the zizmor job of action-pins.yml installs the lock compiled
 # from this file. The version matches the pin in the horistes tools list.
-zizmor==1.31.1
+zizmor==1.33.1
