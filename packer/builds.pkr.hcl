@@ -26,11 +26,8 @@ locals {
   nvidia_modern_driver     = local.manifest.drivers.nvidia.modern_driver
   nvidia_bleeding_driver   = local.manifest.drivers.nvidia.bleeding_driver
   nvidia_datacenter_driver = local.manifest.drivers.nvidia.datacenter_driver
-  cuda_legacy              = local.manifest.drivers.nvidia.cuda_legacy
-  cuda_mainstream          = local.manifest.drivers.nvidia.cuda_mainstream
   cuda_modern              = local.manifest.drivers.nvidia.cuda_modern
   cuda_bleeding            = local.manifest.drivers.nvidia.cuda_bleeding
-  rocm_legacy_version      = local.manifest.drivers.amd.rocm_legacy_version
   rocm_bleeding_version    = local.manifest.drivers.amd.rocm_bleeding_version
   rocm_repo                = local.manifest.drivers.amd.rocm_repo
   rocm_apt_suite           = local.manifest.drivers.amd.rocm_apt_suite
@@ -70,12 +67,9 @@ locals {
     "NVIDIA_MODERN_DRIVER=${local.nvidia_modern_driver}",
     "NVIDIA_BLEEDING_DRIVER=${local.nvidia_bleeding_driver}",
     "NVIDIA_DATACENTER_BRANCH=${local.nvidia_datacenter_driver}",
-    "CUDA_LEGACY=${local.cuda_legacy}",
-    "CUDA_MAINSTREAM=${local.cuda_mainstream}",
     "CUDA_MODERN=${local.cuda_modern}",
     "CUDA_BLEEDING=${local.cuda_bleeding}",
     "ROCM_VERSION=${local.rocm_bleeding_version}",
-    "ROCM_LEGACY_VERSION=${local.rocm_legacy_version}",
     "ROCM_REPO=${local.rocm_repo}",
     "ROCM_APT_SUITE=${local.rocm_apt_suite}"
   ]
@@ -210,7 +204,7 @@ build {
   }
 }
 
-# 6. Base NVIDIA Modern: NVIDIA 615 for Ada Lovelace and Hopper
+# 6. Base NVIDIA Modern: NVIDIA 620 for Ada Lovelace and Hopper
 build {
   name    = "base-nvidia-modern"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]
@@ -236,7 +230,7 @@ build {
   }
 }
 
-# 7. Base NVIDIA Bleeding: NVIDIA 615 / CUDA 13.4 for Blackwell RTX 5090 & B200
+# 7. Base NVIDIA Bleeding: NVIDIA 620 / CUDA 13.5 for Blackwell RTX 5090 & B200
 build {
   name    = "base-nvidia-bleeding"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]
@@ -262,7 +256,7 @@ build {
   }
 }
 
-# 7. Base NVIDIA Datacenter: NVIDIA 615 Open Kernel Modules + Fabric Manager
+# 7. Base NVIDIA Datacenter: NVIDIA 620 Open Kernel Modules + Fabric Manager
 build {
   name    = "base-nvidia-datacenter"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]
@@ -396,7 +390,7 @@ build {
   }
 }
 
-# 12. Docker NVIDIA Modern: Docker CE + NVIDIA 615 / CUDA 13.4
+# 12. Docker NVIDIA Modern: Docker CE + NVIDIA 620 / CUDA 13.5
 build {
   name    = "docker-nvidia-modern"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]
@@ -423,7 +417,7 @@ build {
   }
 }
 
-# 13. Docker NVIDIA Bleeding: Docker CE + NVIDIA 615 / CUDA 13.4
+# 13. Docker NVIDIA Bleeding: Docker CE + NVIDIA 620 / CUDA 13.5
 build {
   name    = "docker-nvidia-bleeding"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]
@@ -675,7 +669,7 @@ build {
   }
 }
 
-# 21. K8s Node NVIDIA Modern: NVIDIA 615 / CUDA 13.4 + Device Plugin v0.20
+# 21. K8s Node NVIDIA Modern: NVIDIA 620 / CUDA 13.5 + Device Plugin v0.20
 build {
   name    = "k8s-node-nvidia-modern"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]
@@ -704,7 +698,7 @@ build {
   }
 }
 
-# 22. K8s Node NVIDIA Bleeding: NVIDIA 615 / CUDA 13.4 + Device Plugin v0.20
+# 22. K8s Node NVIDIA Bleeding: NVIDIA 620 / CUDA 13.5 + Device Plugin v0.20
 build {
   name    = "k8s-node-nvidia-bleeding"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]
@@ -849,7 +843,7 @@ build {
   }
 }
 
-# 26. AI Infer NVIDIA Modern: NVIDIA 615 / CUDA 13.4 + Ada Lovelace / Hopper + THP
+# 26. AI Infer NVIDIA Modern: NVIDIA 620 / CUDA 13.5 + Ada Lovelace / Hopper + THP
 build {
   name    = "ai-infer-nvidia-modern"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]
@@ -879,7 +873,7 @@ build {
   }
 }
 
-# 27. AI Infer NVIDIA Bleeding: NVIDIA 615 / CUDA 13.4 + Blackwell RTX 5090 / B200 + THP
+# 27. AI Infer NVIDIA Bleeding: NVIDIA 620 / CUDA 13.5 + Blackwell RTX 5090 / B200 + THP
 build {
   name    = "ai-infer-nvidia-bleeding"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]

@@ -121,10 +121,10 @@ build-base-nvidia-legacy: init ## Build base-nvidia-legacy image (NVIDIA 580 / C
 build-base-nvidia-mainstream: init ## Build base-nvidia-mainstream image (NVIDIA 595 / CUDA 13.2)
 	@cd packer && $(PACKER) build -only="base-nvidia-mainstream.qemu.image" .
 
-build-base-nvidia-modern: init ## Build base-nvidia-modern image (NVIDIA 615 / CUDA 13.4)
+build-base-nvidia-modern: init ## Build base-nvidia-modern image (NVIDIA 620 / CUDA 13.5)
 	@cd packer && $(PACKER) build -only="base-nvidia-modern.qemu.image" .
 
-build-base-nvidia-bleeding: init ## Build base-nvidia-bleeding image (NVIDIA 615 / CUDA 13.4)
+build-base-nvidia-bleeding: init ## Build base-nvidia-bleeding image (NVIDIA 620 / CUDA 13.5)
 	@cd packer && $(PACKER) build -only="base-nvidia-bleeding.qemu.image" .
 
 build-base-nvidia-datacenter: init ## Build base-nvidia-datacenter image (Open Modules + Fabric Mgr)
@@ -143,10 +143,10 @@ build-docker-amd: init ## Build docker-amd appliance (ROCm 10 / CDI)
 build-docker-nvidia: init ## Build docker-nvidia appliance (NVIDIA 595 / CDI)
 	@cd packer && $(PACKER) build -only="docker-nvidia.qemu.image" .
 
-build-docker-nvidia-modern: init ## Build docker-nvidia-modern appliance (NVIDIA 615 / CDI)
+build-docker-nvidia-modern: init ## Build docker-nvidia-modern appliance (NVIDIA 620 / CDI)
 	@cd packer && $(PACKER) build -only="docker-nvidia-modern.qemu.image" .
 
-build-docker-nvidia-bleeding: init ## Build docker-nvidia-bleeding appliance (NVIDIA 615 / CDI)
+build-docker-nvidia-bleeding: init ## Build docker-nvidia-bleeding appliance (NVIDIA 620 / CDI)
 	@cd packer && $(PACKER) build -only="docker-nvidia-bleeding.qemu.image" .
 
 build-podman-generic: init ## Build podman-generic appliance (Quadlet / Netavark)
@@ -174,10 +174,10 @@ build-k8s-amd: init ## Build k8s-node-amd image (AMD ROCm K8s Plugin)
 build-k8s-nvidia: init ## Build k8s-node-nvidia image (NVIDIA 595 K8s Plugin)
 	@cd packer && $(PACKER) build -only="k8s-node-nvidia.qemu.image" .
 
-build-k8s-nvidia-modern: init ## Build k8s-node-nvidia-modern image (NVIDIA 615 K8s Plugin)
+build-k8s-nvidia-modern: init ## Build k8s-node-nvidia-modern image (NVIDIA 620 K8s Plugin)
 	@cd packer && $(PACKER) build -only="k8s-node-nvidia-modern.qemu.image" .
 
-build-k8s-nvidia-bleeding: init ## Build k8s-node-nvidia-bleeding image (NVIDIA 615 K8s Plugin)
+build-k8s-nvidia-bleeding: init ## Build k8s-node-nvidia-bleeding image (NVIDIA 620 K8s Plugin)
 	@cd packer && $(PACKER) build -only="k8s-node-nvidia-bleeding.qemu.image" .
 
 # AI Inference Appliances
@@ -193,10 +193,10 @@ build-ai-infer-amd: init ## Build ai-infer-amd host (AMD ROCm 10 / RDNA 3/4 & In
 build-ai-infer-nvidia: init ## Build ai-infer-nvidia host (NVIDIA 595 / Hugepages / vLLM)
 	@cd packer && $(PACKER) build -only="ai-infer-nvidia.qemu.image" .
 
-build-ai-infer-nvidia-modern: init ## Build ai-infer-nvidia-modern host (NVIDIA 615 / Hugepages / vLLM)
+build-ai-infer-nvidia-modern: init ## Build ai-infer-nvidia-modern host (NVIDIA 620 / Hugepages / vLLM)
 	@cd packer && $(PACKER) build -only="ai-infer-nvidia-modern.qemu.image" .
 
-build-ai-infer-nvidia-bleeding: init ## Build ai-infer-nvidia-bleeding host (NVIDIA 615 / Blackwell / vLLM)
+build-ai-infer-nvidia-bleeding: init ## Build ai-infer-nvidia-bleeding host (NVIDIA 620 / Blackwell / vLLM)
 	@cd packer && $(PACKER) build -only="ai-infer-nvidia-bleeding.qemu.image" .
 
 # K3s Edge Fleet Flavors

@@ -83,21 +83,6 @@ needs:
     optional:
         - config.yaml
         - crypto.receipt
-# Declared gaps (one rule, one path, a reason, an expiry). The audit prints each entry and
-# fails once it expires.
-exceptions:
-    - rule: codespell
-      path: tools/figures/player/player.js
-      category: C
-      reason: minified third-party interfig bundle
-      entered: "2026-10-25"
-      expires: "2026-11-04"
-    - rule: backlog.caps.forge_alerts
-      tool: backlog
-      category: A
-      reason: "code-scanning #12 MaintainedID (Scorecard): repository created 2026-09-09, the 90-day age check clears on 2026-12-08; Category A, interval to that date; ledger finding-security-alerts-761e8013c4-20261025-1105"
-      entered: "2026-10-25"
-      expires: "2026-12-08"
 register:
     sources:
         expected: 13

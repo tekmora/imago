@@ -2,33 +2,16 @@
 """Automated verification suite for Packer build environment pin consumption.
 
 Ensures that every environment variable exposed in local.common_env of
-packer/builds.pkr.hcl is consumed by at least one shell provisioner, or has an
-explicit, unexpired exception entry in EXCEPTIONS.
+packer/builds.pkr.hcl is consumed by at least one shell provisioner.
 Also verifies build wiring for stargz-snapshotter (51) and enroot (62).
 """
 
 import re
-from datetime import date
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BUILDS_HCL_PATH = REPO_ROOT / "packer" / "builds.pkr.hcl"
 PROVISIONERS_DIR = REPO_ROOT / "packer" / "provisioners"
-
-EXCEPTIONS: dict[str, dict[str, str]] = {
-    "CUDA_LEGACY": {
-        "reason": "33-gpu-nvidia-legacy.sh installs the driver branch only; no script installs a CUDA toolkit of this version; wire it or drop the pin (#83 follow-up, category C, renewed 2026-10-29)",
-        "expires": "2026-11-08",
-    },
-    "CUDA_MAINSTREAM": {
-        "reason": "34-gpu-nvidia-mainstream.sh installs the driver branch only; no script installs a CUDA toolkit of this version; wire it or drop the pin (#83 follow-up, category C, renewed 2026-10-29)",
-        "expires": "2026-11-08",
-    },
-    "ROCM_LEGACY_VERSION": {
-        "reason": "32-gpu-amd-rocm.sh reads ROCM_VERSION only; wire it or drop the pin (#83 follow-up, category C, renewed 2026-10-29)",
-        "expires": "2026-11-08",
-    },
-}
 
 ENROOT_TARGETS = {
     "base-nvidia-datacenter",
@@ -60,31 +43,18 @@ def is_pin_read_by_provisioners(name: str, provisioner_content: str) -> bool:
 
 
 class TestVersionPinsConsumed:
-    def test_exceptions_validity(self) -> None:
-        """Verify exceptions: unexpired, present in common_env, and not consumed (no stale entry)."""
-        common_env_names = get_common_env_names()
-        provisioner_content = get_all_provisioner_content()
-        today = date.today()
-
-        for name, entry in EXCEPTIONS.items():
-            expires = date.fromisoformat(entry["expires"])
-            assert today <= expires, f"Exception for '{name}' expired on {entry['expires']}. Reason: {entry['reason']}"
-            assert name in common_env_names, (
-                f"Excepted pin '{name}' is not defined in local.common_env of builds.pkr.hcl"
-            )
-            assert not is_pin_read_by_provisioners(name, provisioner_content), (
-                f"Excepted pin '{name}' is now read by provisioners; stale exception must be removed"
-            )
+    def test_manifest_only_labels_stay_out_of_common_env(self) -> None:
+        """Driver-only tiers use these labels for source checks, not provisioning."""
+        labels = {"CUDA_LEGACY", "CUDA_MAINSTREAM", "ROCM_LEGACY_VERSION"}
+        assert labels.isdisjoint(get_common_env_names())
 
     def test_all_common_env_pins_consumed(self) -> None:
-        """Verify every common_env pin is consumed by at least one provisioner script or excepted."""
+        """Verify every common_env pin is consumed by at least one provisioner script."""
         common_env_names = get_common_env_names()
         provisioner_content = get_all_provisioner_content()
 
         unconsumed: list[str] = []
         for name in common_env_names:
-            if name in EXCEPTIONS:
-                continue
             if not is_pin_read_by_provisioners(name, provisioner_content):
                 unconsumed.append(name)
 

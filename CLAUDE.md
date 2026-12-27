@@ -165,15 +165,15 @@ Release + weekly schedule build `base-generic`, `docker-generic`, `k8s-node-gene
 | **Base** | AMD GPU | `base-amd` | AMD Mesa VA-API (`radeonsi`), RADV Vulkan, AMDGPU DRM |
 | **Base** | NVIDIA Legacy | `base-nvidia-legacy` | NVIDIA 580 driver branch, CUDA 13.0 (Pascal/Volta) |
 | **Base** | NVIDIA Mainstream | `base-nvidia-mainstream`| NVIDIA 595 driver branch, CUDA 13.2 (RTX/Ampere) |
-| **Base** | NVIDIA Modern | `base-nvidia-modern` | NVIDIA 615 driver branch, CUDA 13.4 (Ada/Hopper) |
-| **Base** | NVIDIA Bleeding | `base-nvidia-bleeding` | NVIDIA 615 driver branch, CUDA 13.4 (Blackwell RTX 5090) |
+| **Base** | NVIDIA Modern | `base-nvidia-modern` | NVIDIA 620 driver branch, CUDA 13.5 (Ada/Hopper) |
+| **Base** | NVIDIA Bleeding | `base-nvidia-bleeding` | NVIDIA 620 driver branch, CUDA 13.5 (Blackwell RTX 5090) |
 | **Base** | NVIDIA Datacenter | `base-nvidia-datacenter`| NVIDIA Open Kernel Modules, Fabric Manager (Hopper/Blackwell) |
 | **Docker** | Generic (VirtIO) | `docker-generic` | Docker CE 29.8, Docker Compose v2, containerd, log rotation |
 | **Docker** | Intel GPU | `docker-intel` | Docker CE + Intel Media/Compute + QuickSync passthrough |
 | **Docker** | AMD GPU | `docker-amd` | Docker CE + AMD ROCm 7.2 compute runtime |
 | **Docker** | NVIDIA Mainstream | `docker-nvidia` | Docker CE + NVIDIA Container Toolkit + CDI specifications |
-| **Docker** | NVIDIA Modern | `docker-nvidia-modern` | Docker CE + NVIDIA 615 + NVIDIA Container Toolkit CDI |
-| **Docker** | NVIDIA Bleeding | `docker-nvidia-bleeding`| Docker CE + NVIDIA 615 + NVIDIA Container Toolkit CDI |
+| **Docker** | NVIDIA Modern | `docker-nvidia-modern` | Docker CE + NVIDIA 620 + NVIDIA Container Toolkit CDI |
+| **Docker** | NVIDIA Bleeding | `docker-nvidia-bleeding`| Docker CE + NVIDIA 620 + NVIDIA Container Toolkit CDI |
 | **Podman** | Generic (VirtIO) | `podman-generic` | Podman 5.x, Buildah, Skopeo, Quadlet, Netavark CNI |
 | **Kubernetes**| Generic (VirtIO) | `k8s-node-generic` | containerd 2.3.5, kubelet/kubeadm 1.37.0, lean zero-preheat |
 | **Kubernetes**| Generic (VirtIO) | `k8s-node-cilium` | containerd 2.3.5, preheated Cilium 1.20.1 & kube-vip 1.2.3 |
@@ -182,8 +182,8 @@ Release + weekly schedule build `base-generic`, `docker-generic`, `k8s-node-gene
 | **Kubernetes**| Intel GPU | `k8s-node-intel` | containerd 2.3.5 + Intel drivers + Intel K8s Device Plugin |
 | **Kubernetes**| AMD GPU | `k8s-node-amd` | containerd 2.3.5 + AMD ROCm 7.2 + AMD K8s Device Plugin |
 | **Kubernetes**| NVIDIA Mainstream | `k8s-node-nvidia` | containerd 2.3.5 + NVIDIA 595 + NVIDIA K8s Device Plugin |
-| **Kubernetes**| NVIDIA Modern | `k8s-node-nvidia-modern` | containerd 2.3.5 + NVIDIA 615 + NVIDIA K8s Device Plugin |
-| **Kubernetes**| NVIDIA Bleeding | `k8s-node-nvidia-bleeding`| containerd 2.3.5 + NVIDIA 615 + NVIDIA K8s Device Plugin |
+| **Kubernetes**| NVIDIA Modern | `k8s-node-nvidia-modern` | containerd 2.3.5 + NVIDIA 620 + NVIDIA K8s Device Plugin |
+| **Kubernetes**| NVIDIA Bleeding | `k8s-node-nvidia-bleeding`| containerd 2.3.5 + NVIDIA 620 + NVIDIA K8s Device Plugin |
 | **K3s Edge** | Generic (VirtIO) | `k3s-agent-generic` | Lightweight K3s agent, containerd, Flannel (< 300MB RAM) |
 | **K3s Edge** | Intel GPU | `k3s-agent-intel` | K3s agent + Intel QuickSync passthrough (`iHD`) + Level Zero |
 | **K3s Edge** | AMD GPU | `k3s-agent-amd` | K3s agent + AMD ROCm 7.2 compute runtime + RADV Vulkan |
@@ -197,8 +197,8 @@ Release + weekly schedule build `base-generic`, `docker-generic`, `k8s-node-gene
 | **AI Infer** | Intel GPU | `ai-infer-intel` | Intel Level Zero, OpenVINO, IPEX-LLM, CDI, Docker CE |
 | **AI Infer** | AMD GPU | `ai-infer-amd` | AMD ROCm 7.2, /dev/kfd, RDNA 3/4 & Instinct, CDI, Docker CE |
 | **AI Infer** | NVIDIA Mainstream | `ai-infer-nvidia` | Transparent hugepages, numactl, vLLM/Ollama (NVIDIA 595) |
-| **AI Infer** | NVIDIA Modern | `ai-infer-nvidia-modern` | Transparent hugepages, numactl, vLLM/Ollama (NVIDIA 615) |
-| **AI Infer** | NVIDIA Bleeding | `ai-infer-nvidia-bleeding`| Transparent hugepages, Blackwell RTX 5090 / B200 (NVIDIA 615) |
+| **AI Infer** | NVIDIA Modern | `ai-infer-nvidia-modern` | Transparent hugepages, numactl, vLLM/Ollama (NVIDIA 620) |
+| **AI Infer** | NVIDIA Bleeding | `ai-infer-nvidia-bleeding`| Transparent hugepages, Blackwell RTX 5090 / B200 (NVIDIA 620) |
 | **Homelab** | Intel GPU + Coral | `appliance-vision-nvr` | Coral Edge TPU (`gasket-dkms`, udev), Intel QuickSync (`iHD`), CDI, Docker CE |
 | **Homelab** | VirtIO / Low-Power | `appliance-gateway-dns` | Port 53 stub disabled, WireGuard, line-rate forwarding (< 150MB RAM) |
 | **Homelab** | Intel + AMD GPU + NAS | `appliance-media-server`| Intel QuickSync + AMD Mesa VA-API, `nfs-common`, `cifs-utils`, 4096KB readahead |
