@@ -441,7 +441,60 @@ class TestProvisionersExecution:
 
         assert any("lsinitrd /boot/imago-netboot.initrd" in cmd for cmd in res.find_commands("lsinitrd"))
         links = [c for c in res.find_commands("ln") if c.endswith(" /boot/imago-netboot.vmlinuz")]
-        assert len(links) == 1 and links[0].startswith("ln -sfn vmlinuz-"), res.commands_log
+        assert links == ["ln -sfn vmlinuz-6.10-test /boot/imago-netboot.vmlinuz"]
+        assert any(cmd.endswith(" 6.10-test") for cmd in dracut_cmds)
+
+    def test_sandbox_hides_host_system_paths(self, tmp_path: Path, require_bash) -> None:
+        """A path every Linux host carries is absent for a provisioner until the sandbox holds it."""
+        script = tmp_path / "probe.sh"
+        script.write_text(
+            "if [ -f /etc/hosts ]; then echo bracket; fi\n"
+            "if test -f /etc/hosts; then echo test; fi\n"
+            "find /etc -maxdepth 1 -name hosts\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        sandbox = MockSandbox(tmp_path / "sandbox")
+        (sandbox.sandbox_root / "etc").mkdir()
+
+        hidden = sandbox.run_script(script)
+        assert (hidden.returncode, hidden.stdout) == (0, ""), hidden.stderr
+
+        (sandbox.sandbox_root / "etc/hosts").write_text("sandbox\n", encoding="utf-8")
+        seen = sandbox.run_script(script)
+        assert seen.stdout.splitlines()[:2] == ["bracket", "test"], seen.stderr
+        assert seen.stdout.splitlines()[2].endswith("/rootfs/etc/hosts")
+
+    def test_sandbox_deletes_and_truncates_only_its_own_tree(self, tmp_path: Path, require_bash) -> None:
+        """The probe directory exists in no host tree, so a missed redirect fails instead of writing."""
+        script = tmp_path / "probe.sh"
+        script.write_text(
+            "sudo truncate -s 0 /etc/imago-sandbox-probe/keep.id\n"
+            "sudo find /etc/imago-sandbox-probe -maxdepth 1 -type f -name '*.sources' -delete\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        sandbox = MockSandbox(tmp_path / "sandbox")
+        probe = sandbox.sandbox_root / "etc/imago-sandbox-probe"
+        probe.mkdir(parents=True)
+        (probe / "stale.sources").write_text("pool\n", encoding="utf-8")
+        (probe / "keep.id").write_text("id\n", encoding="utf-8")
+
+        res = sandbox.run_script(script)
+
+        assert res.returncode == 0, res.stderr
+        assert sorted(entry.name for entry in probe.iterdir()) == ["keep.id"]
+        assert (probe / "keep.id").read_bytes() == b""
+
+    def test_netboot_without_a_kernel_stops_before_dracut(self, tmp_path: Path, require_bash) -> None:
+        sandbox = MockSandbox(tmp_path)
+        modules = sandbox.sandbox_root / "lib/modules"
+        for kernel in modules.iterdir():
+            kernel.rmdir()
+        res = sandbox.run_script(PROVISIONERS_DIR / "80-netboot-initrd.sh")
+        assert res.returncode != 0
+        assert "no kernel under /lib/modules" in res.stderr
+        assert not res.has_command("dracut")
 
     @pytest.mark.parametrize(
         "listing",

@@ -47,55 +47,72 @@ mock_status() {
 }
 export -f mock_status
 
+# sandbox_path maps a path below a system directory into the sandbox, present there or not,
+# so no result depends on the host's tree and no mocked command writes into it. Temporary
+# directories and every other path pass through.
+sandbox_path() {
+  case "$1" in
+    "${SANDBOX_ROOT}"* | /var/tmp/*) printf '%s' "$1" ;;
+    /boot | /boot/* | /etc | /etc/* | /lib | /lib/* | /opt | /opt/* | /run | /run/* | /sys | /sys/* | /usr | /usr/* | /var | /var/*)
+      printf '%s%s' "${SANDBOX_ROOT}" "$1"
+      ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+export -f sandbox_path
+
+# [ is a builtin of its own and never calls a function named test, so both are mocked. A
+# system path is read from the sandbox; another absolute path is read from there when present.
+sandbox_test_arg() {
+  local mapped
+  mapped="$(sandbox_path "$1")"
+  if [[ "$mapped" == "$1" && "$1" == /* && -e "${SANDBOX_ROOT}$1" ]]; then
+    mapped="${SANDBOX_ROOT}$1"
+  fi
+  printf '%s' "$mapped"
+}
+export -f sandbox_test_arg
+
 [() {
-  local arg clean
+  local arg
   local args=()
   for arg in "$@"; do
-    case "$arg" in
-      -*) args+=("$arg") ;;
-      /*)
-        if [[ -n "${SANDBOX_ROOT:-}" && "$arg" != "$SANDBOX_ROOT"* ]]; then
-          clean="${arg#/}"
-          if [[ -e "$SANDBOX_ROOT/$clean" ]]; then
-            args+=("$SANDBOX_ROOT/$clean")
-          else
-            args+=("$arg")
-          fi
-        else
-          args+=("$arg")
-        fi
-        ;;
-      *) args+=("$arg") ;;
-    esac
+    args+=("$(sandbox_test_arg "$arg")")
   done
   builtin [ "${args[@]}"
 }
 export -f [
 
 test() {
-  local arg clean
+  local arg
   local args=()
   for arg in "$@"; do
-    case "$arg" in
-      -*) args+=("$arg") ;;
-      /*)
-        if [[ -n "${SANDBOX_ROOT:-}" && "$arg" != "$SANDBOX_ROOT"* ]]; then
-          clean="${arg#/}"
-          if [[ -e "$SANDBOX_ROOT/$clean" ]]; then
-            args+=("$SANDBOX_ROOT/$clean")
-          else
-            args+=("$arg")
-          fi
-        else
-          args+=("$arg")
-        fi
-        ;;
-      *) args+=("$arg") ;;
-    esac
+    args+=("$(sandbox_test_arg "$arg")")
   done
   builtin test "${args[@]}"
 }
 export -f test
+
+# find and truncate run for real, against the sandbox copy of every system path.
+find() {
+  local arg
+  local args=()
+  for arg in "$@"; do
+    args+=("$(sandbox_path "$arg")")
+  done
+  command find "${args[@]}"
+}
+export -f find
+
+truncate() {
+  local arg
+  local args=()
+  for arg in "$@"; do
+    args+=("$(sandbox_path "$arg")")
+  done
+  command truncate "${args[@]}"
+}
+export -f truncate
 
 sudo() {
   while [[ $# -gt 0 ]]; do
@@ -564,6 +581,8 @@ class MockSandbox:
 
     def setup_sandbox(self) -> None:
         self.sandbox_root.mkdir(parents=True, exist_ok=True)
+        for version in ("6.9-test", "6.10-test"):
+            (self.sandbox_root / "lib/modules" / version).mkdir(parents=True, exist_ok=True)
         self.prelude_file.write_text(_PRELUDE, encoding="utf-8", newline="\n")
 
     def run_script(self, script_path: Path, env_vars: dict[str, str] | None = None) -> ExecutionResult:
