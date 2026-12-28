@@ -18,6 +18,7 @@ from tools.aegis import boot_once, check_request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOW_PATH = ROOT / ".github" / "workflows" / "aegis-build.yml"
+GIT_TIMEOUT_SECONDS = 30
 
 
 def load_workflow() -> dict:
@@ -232,22 +233,26 @@ def test_verify_git_ancestor_positive_and_negative(tmp_path: pathlib.Path) -> No
     """Verify git merge-base --is-ancestor with a real local git repository."""
     repo = tmp_path / "repo"
     repo.mkdir()
-    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
-    subprocess.run(["git", "config", "user.name", "Tester"], cwd=repo, check=True)
-    subprocess.run(["git", "config", "user.email", "tester@example.com"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True, timeout=GIT_TIMEOUT_SECONDS
+    )
+    subprocess.run(["git", "config", "user.name", "Tester"], cwd=repo, check=True, timeout=GIT_TIMEOUT_SECONDS)
+    subprocess.run(
+        ["git", "config", "user.email", "tester@example.com"], cwd=repo, check=True, timeout=GIT_TIMEOUT_SECONDS
+    )
 
     (repo / "f1.txt").write_text("commit 1", encoding="utf-8")
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
-    subprocess.run(["git", "commit", "-m", "commit 1"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, timeout=GIT_TIMEOUT_SECONDS)
+    subprocess.run(["git", "commit", "-m", "commit 1"], cwd=repo, check=True, timeout=GIT_TIMEOUT_SECONDS)
     c1 = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True, timeout=GIT_TIMEOUT_SECONDS
     ).stdout.strip()
 
     (repo / "f2.txt").write_text("commit 2", encoding="utf-8")
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
-    subprocess.run(["git", "commit", "-m", "commit 2"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, timeout=GIT_TIMEOUT_SECONDS)
+    subprocess.run(["git", "commit", "-m", "commit 2"], cwd=repo, check=True, timeout=GIT_TIMEOUT_SECONDS)
     c2 = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True, timeout=GIT_TIMEOUT_SECONDS
     ).stdout.strip()
 
     # c1 is ancestor of c2 -> positive

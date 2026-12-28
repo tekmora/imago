@@ -2,7 +2,7 @@
 """Verification of the Ruff gate and of its dated exemptions.
 
 `make lint` and the Ruff job of ci.yml run `ruff check .` and `ruff format --check .`
-over every Python file. Four files written by `praetorctl adopt` are not edited by hand;
+over every Python file. Three files written by `praetorctl adopt` are not edited by hand;
 ruff.toml lists each with the exact rules it breaks and keeps it from the formatter, and
 every such line names the engine issue and the last valid day. These tests fail when a
 line lacks that note, when the day has passed and when an exemption is no longer needed.

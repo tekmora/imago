@@ -616,6 +616,7 @@ class MockSandbox:
             text=True,
             cwd=str(self.sandbox_root),
             check=False,
+            timeout=120,
         )
 
         cmds_file = self.sandbox_root / "journal_cmds.log"

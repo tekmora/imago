@@ -9,7 +9,10 @@
       "installZsh": false,
       "upgradePackages": true
     },
-    "ghcr.io/devcontainers/features/go:1": {},
+    "ghcr.io/devcontainers/features/go:1": {
+      "installGoTools": false,
+      "version": "1.27.5"
+    },
     "ghcr.io/devcontainers/features/python:1": {}
   },
   "customizations": {
@@ -17,12 +20,13 @@
       "bootstrap": {
         "version": 1,
         "state": "source-bundle",
-        "builderImage": "docker.io/library/golang@sha256:f92b6ef800e499660581efdabdf25d9d817a9d124eaf900924f0504e7e27e12d",
+        "builderImage": "docker.io/library/golang@sha256:eb61c3873c97416fff0116553fff65d67a3549f72e11d9758849a689cdd8b523",
         "baseImage": "mcr.microsoft.com/devcontainers/base@sha256:91eff046d5c12318fc98e59258982b87ba896c467427ed8b5dab5a02107a5db7",
-        "sourceSHA256": "sha256:3e161b6f7e40721bcfee96a6ae368562167abd87b6adcfa74e114a25ba3ab57a",
-        "archiveSHA256": "sha256:5a6b6aced6c61abdb781cd238f97419be008428dfd2e09f33801c2b58b59199b",
-        "archiveParts": 7,
-        "dockerfileSHA256": "sha256:fa8b600b1e550dc8a1dab332b00b4b38af6b53d7f62e100d1e333c99000294e0"
+        "golangciLintVersion": "v2.15.0",
+        "sourceSHA256": "sha256:d6eb5a01abfa030dce2af6c7ed54bfa8d15057f4f7c41844a3d102d08a185810",
+        "archiveSHA256": "sha256:8d1c7c6d8ce89dd5b3f275ef0af7e291144a76537239ffaf56776ccf099d2fec",
+        "archiveParts": 9,
+        "dockerfileSHA256": "sha256:6983578d0b7a768409fe661d32ac948eaae3301c9e254db7755f44f2c633093e"
       }
     },
     "vscode": {

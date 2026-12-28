@@ -20,6 +20,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 REPOSITORY = "imago"
 WORKTREES_ENV = "IMAGO_WORKTREES_DIR"
+# `git worktree add` checks out the whole tree; the other calls finish in well under a second.
+GIT_TIMEOUT_SECONDS = 120
 
 
 def worktrees_dir(repo_root: Path, override: str | None) -> Path:
@@ -49,6 +51,7 @@ def run_cmd(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         check=False,
+        timeout=GIT_TIMEOUT_SECONDS,
     )
 
 

@@ -26,7 +26,7 @@ jobs:
     # (120 min ceiling), so the pin that brings that gate also needs a job-timeout exception.
     timeout-minutes: 214
     permissions:
-      contents: write # upload the image assets to the published release
+      contents: write # upload the image assets to the draft release
       id-token: write # keyless provenance attestation via OIDC
       attestations: write # SLSA build provenance attestation
     strategy:
@@ -131,12 +131,12 @@ jobs:
       - name: Attest Build Provenance
         # Attests every asset of this flavor (whole assets and parts) in the job that built them.
         id: attest
-        if: github.event_name == 'release'
+        if: github.event_name == 'push'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: packer/output-images/${{ matrix.flavor }}/checksums-${{ matrix.flavor }}.sha256
       - name: Verify the Provenance
-        if: github.event_name == 'release'
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
@@ -181,12 +181,12 @@ jobs:
           python3 -I tools/ci/netboot_smoke.py --assets "${out}" --flavor "${FLAVOR}" --accel tcg --timeout 1500
           python3 -I tools/ci/netboot_smoke.py --assets "${out}" --flavor "${FLAVOR}" --accel tcg --timeout 1500 --expect-mismatch
       - name: Upload Release Artifacts
-        if: github.event_name == 'release'
+        if: github.event_name == 'push'
         # --clobber replaces an asset of the same name, so a re-run of a failed flavor
         # uploads again instead of failing on the asset the first attempt left.
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.ref_name }}
           FLAVOR: ${{ matrix.flavor }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
@@ -197,11 +197,11 @@ jobs:
 
   sign:
     # Runs only when every flavor built, so the signed SHA256SUMS covers the whole release.
-    # Keyless signing writes a public transparency-log entry, so it runs on a published
-    # release only, never on the schedule or a manual run.
+    # Keyless signing writes a public transparency-log entry, so it runs for a release
+    # tag only, never on the schedule or a manual run.
     name: Sign the Release Checksums
     needs: build-matrix
-    if: github.event_name == 'release'
+    if: github.event_name == 'push'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
@@ -232,6 +232,13 @@ jobs:
       - name: Upload the Signed Checksums
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.ref_name }}
         run: |
           gh release upload "${TAG}" --repo "${GITHUB_REPOSITORY}" --clobber SHA256SUMS SHA256SUMS.bundle
+      - name: Publish the Release
+        # Last step: the draft becomes public only with every asset and the signed checksums
+        # on it. A failed flavor or signature leaves the draft in place for a re-run.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --draft=false

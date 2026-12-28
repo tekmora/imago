@@ -49,12 +49,15 @@ The monthly cadence is overseen by release maintainers following standard SOPs:
      the release app migration tracked in issue #256. Review #58 while the migration is
      pending and merge it once the migration and the `0.1.0 — First release` milestone are
      complete.
-   - A release created with the default workflow token (`GITHUB_TOKEN`) does not trigger the `release: published`
-     run of `release-matrix.yml`. A manual run builds and smoke-tests one flavor,
-     and `release-build.yml` uploads release assets and signs the checksums only for a release event.
+   - `release-please` creates the release as a draft together with its `vX.Y.Z` tag, and the tag push starts
+     `release-matrix.yml`. `release-build.yml` uploads the assets, signs the checksums and publishes the draft
+     as its last step ([ADR-0040](../adr/0040-release-stays-a-draft-until-its-assets-are-signed.md)). A release
+     still in draft after that run means a job failed: re-run the failed jobs.
+   - A tag pushed with the default workflow token (`GITHUB_TOKEN`) starts no workflow, a further reason to
+     finish the app migration first. A manual run builds and smoke-tests one flavor and uploads nothing to a release.
    - Review the next `CHANGELOG.md` section, the `VERSION` file and the version constant
      in `cmd/imago/main.go` before merging. After merging, verify that the `release-please`
-     workflow tagged the merge commit `vX.Y.Z` and created the GitHub release. The first release is `v0.1.0`
+     workflow tagged the merge commit `vX.Y.Z` and created the draft release. The first release is `v0.1.0`
      (`initial-version` in `release-please-config.json`), the version the milestone
      `0.1.0 — First release` names; `tests/test_governance.py` refuses any later version
      while that milestone is open. Later versions follow from the

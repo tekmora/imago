@@ -38,6 +38,7 @@ def call_mcp_server(request_payload: dict) -> dict:
         capture_output=True,
         text=True,
         check=True,
+        timeout=30,
     )
     return json.loads(proc.stdout.strip())
 
@@ -148,6 +149,7 @@ class TestHindsightMCP:
             capture_output=True,
             text=True,
             check=True,
+            timeout=30,
         )
         assert "--check" in proc.stdout
         assert "--port" in proc.stdout

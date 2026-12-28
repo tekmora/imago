@@ -22,7 +22,6 @@ ignore = [
 # accepts an excluded file.
 [lint.per-file-ignores]
 ".config/agent/hooks/block_evasion.py" = [] # cordanaLLM/praetor#1204, ends 2027-01-09
-".config/lefthook/scripts/checkpoint.py" = [] # cordanaLLM/praetor#1204, ends 2027-01-09
 ".config/lefthook/scripts/common.py" = [] # cordanaLLM/praetor#1204, ends 2027-01-09
 "tools/figures/mkdocs_hook.py" = ["PLC0415"] # cordanaLLM/praetor#1204, ends 2027-01-09
 
@@ -36,10 +35,9 @@ known-first-party = ["tests", "scripts"]
 [format]
 quote-style = "double"
 indent-style = "space"
-# The same four engine-written files as under [lint.per-file-ignores], under the same terms.
+# The same three engine-written files as under [lint.per-file-ignores], under the same terms.
 exclude = [
   ".config/agent/hooks/block_evasion.py", # cordanaLLM/praetor#1204, ends 2027-01-09
-  ".config/lefthook/scripts/checkpoint.py", # cordanaLLM/praetor#1204, ends 2027-01-09
   ".config/lefthook/scripts/common.py", # cordanaLLM/praetor#1204, ends 2027-01-09
   "tools/figures/mkdocs_hook.py", # cordanaLLM/praetor#1204, ends 2027-01-09
 ]

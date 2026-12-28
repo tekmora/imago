@@ -28,6 +28,7 @@ class TestPackerIntegrity:
             capture_output=True,
             text=True,
             check=False,
+            timeout=120,
         )
         output = result.stderr or result.stdout
         if result.returncode != 0 and "Unsupported Packer Core version" in output:

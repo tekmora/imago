@@ -184,8 +184,8 @@ def test_renovate_pr_metadata():
 
 
 def _matches_literal_patterns(value: str | None, patterns: list[str]) -> bool:
-    """Model the case-insensitive literals and literal negation used by this config."""
-    assert all(re.fullmatch(r"!?[A-Za-z0-9_.-][A-Za-z0-9_./-]*", pattern) for pattern in patterns), (
+    """Model the case-insensitive literals, `/**` subtrees and literal negation used by this config."""
+    assert all(re.fullmatch(r"!?[A-Za-z0-9_.-][A-Za-z0-9_./-]*(?<!/)(/\*\*)?", pattern) for pattern in patterns), (
         f"unsupported Renovate match pattern: {patterns!r}"
     )
     if value is None or not patterns:
@@ -193,7 +193,11 @@ def _matches_literal_patterns(value: str | None, patterns: list[str]) -> bool:
     positive = {pattern.lower() for pattern in patterns if not pattern.startswith("!")}
     negative = {pattern[1:].lower() for pattern in patterns if pattern.startswith("!")}
     value = value.lower()
-    return value not in negative and (not positive or value in positive)
+
+    def listed(names: set[str]) -> bool:
+        return value in names or any(value.startswith(name[:-2]) for name in names if name.endswith("/**"))
+
+    return not listed(negative) and (not positive or listed(positive))
 
 
 def _resolve_package_rules(
@@ -208,6 +212,7 @@ def _resolve_package_rules(
     match_values = {
         "matchManagers": manager,
         "matchDepNames": dep_name,
+        "matchPackageNames": dep_name,  # Renovate's default: the package name is the dependency name
         "matchDepTypes": dep_type,
         "matchDatasources": datasource,
         "matchFileNames": file,
@@ -303,15 +308,23 @@ def test_needs_go_pin_requires_the_group_release_age() -> None:
 
 
 def test_package_rule_resolver_refuses_unknown_matchers() -> None:
-    with pytest.raises(AssertionError, match=r"unsupported matchers: \['matchPackageNames'\]"):
+    with pytest.raises(AssertionError, match=r"unsupported matchers: \['matchCurrentValue'\]"):
         _resolve_package_rules(
-            [{"matchManagers": ["gomod"], "matchPackageNames": ["go"], "minimumReleaseAge": "7 days"}],
+            [{"matchManagers": ["gomod"], "matchCurrentValue": "/^1/", "minimumReleaseAge": "7 days"}],
             manager="custom.regex",
             dep_name="go",
             dep_type=None,
             datasource="golang-version",
             file=".needs.yaml",
         )
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("tekmora/praetor", True), ("Tekmora/praetor/cmd/x", True), ("tekmora/praetor-docs", False), ("go", False)],
+)
+def test_literal_patterns_match_a_subtree(name: str, expected: bool) -> None:
+    assert _matches_literal_patterns(name, ["tekmora/praetor", "tekmora/praetor/**"]) is expected
 
 
 def test_package_rule_resolver_applies_matching_rules_in_order() -> None:

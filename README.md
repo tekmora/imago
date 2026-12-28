@@ -1,33 +1,5 @@
 # imago
 
-<!-- praetor:readme-governance:start -->
-[![HISS Adopted][praetor-hiss-badge]][praetor-hiss-agents]
-[![Documentation Governance][praetor-docs-badge]][praetor-docs-runs]
-
-Praetor manages this repository's declared governance policy. This managed
-block records adoption state; it is not a verification certificate.
-
-**Verification**: `make verify-all` runs the repository's configured
-verification cascade.
-
-**HISS Audit**: `praetorctl audit` enforces policy, generated-surface
-integrity, and the debt ratchet.
-
-**Context Sync**: `praetorctl compile-context --verify` verifies every
-generated agent context against `AGENTS.md`.
-
-**Documentation**: `make docs-lint` enforces locked Markdown style and the
-private scratch-link policy.
-
-**Debt Baseline**: `.standards-baseline.json` anchors the debt ratchet at
-0 recorded infractions; audit forbids growth.
-
-[praetor-hiss-badge]: https://img.shields.io/badge/Standards-HISS%20Adopted-blue
-[praetor-hiss-agents]: https://github.com/cordanaLLM/imago/blob/HEAD/AGENTS.md
-[praetor-docs-badge]: https://github.com/cordanaLLM/imago/actions/workflows/praetor-docs.yml/badge.svg
-[praetor-docs-runs]: https://github.com/cordanaLLM/imago/actions/workflows/praetor-docs.yml
-<!-- praetor:readme-governance:end -->
-
 <div align="center">
 
 [![CI Quality Gates](https://img.shields.io/github/actions/workflow/status/cordanaLLM/imago/ci.yml?branch=main&label=CI%20Gates&logo=githubactions&logoColor=white&style=flat-square)](https://github.com/cordanaLLM/imago/actions/workflows/ci.yml)
@@ -136,7 +108,7 @@ flowchart TD
 
 To keep maintenance low and usability high, flavors are partitioned into 7 distinct tiers.
 
-A published release and the weekly schedule build `base-generic`, `docker-generic` and `k8s-node-generic`; every other flavor builds on a manual run of `release-matrix.yml` with its `flavor` input (or locally, see Quickstart).
+A release tag and the weekly schedule build `base-generic`, `docker-generic` and `k8s-node-generic`; every other flavor builds on a manual run of `release-matrix.yml` with its `flavor` input (or locally, see Quickstart).
 
 | Tier | Flavors | Hardware Acceleration | Key Runtime Components | Documentation |
 | :--- | :---: | :--- | :--- | :--- |
@@ -226,3 +198,30 @@ imago is licensed under the [European Union Public Licence 1.2](LICENSE) (`EUPL-
 - **Per-file information**: [`REUSE.toml`](REUSE.toml) names the licence and the copyright holder of every file, and [`LICENSES/`](LICENSES/) holds each licence text. Bundled third-party files keep their MIT licence.
 
 [ADR-0023](docs/adr/0023-eupl-1.2-licence-and-reuse-annotations.md) records the decision.
+
+<!-- praetor:readme-governance:start -->
+![HISS Adopted][praetor-hiss-badge]
+[![Documentation Governance][praetor-docs-badge]][praetor-docs-runs]
+
+Praetor manages this repository's declared governance policy. This managed
+block records adoption state; it is not a verification certificate.
+
+**Verification**: `make verify-all` runs the repository's configured
+verification cascade.
+
+**HISS Audit**: `praetorctl audit` enforces policy, generated-surface
+integrity, and the debt ratchet.
+
+**Context Sync**: `praetorctl compile-context --verify` verifies every
+generated agent context against `AGENTS.md`.
+
+**Documentation**: `make docs-lint` enforces locked Markdown style and the
+private scratch-link policy.
+
+**Debt Baseline**: `.standards-baseline.json` anchors the debt ratchet at
+8 recorded infractions; audit forbids growth.
+
+[praetor-hiss-badge]: https://img.shields.io/badge/Standards-HISS%20Adopted%20(8%20baselined)-yellow
+[praetor-docs-badge]: https://github.com/cordanaLLM/imago/actions/workflows/praetor-docs.yml/badge.svg
+[praetor-docs-runs]: https://github.com/cordanaLLM/imago/actions/workflows/praetor-docs.yml
+<!-- praetor:readme-governance:end -->
