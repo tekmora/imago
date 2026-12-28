@@ -402,9 +402,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.0] - 2026-09-09
 
-<!-- lint-exception: rule MD024, category C, entered 2026-11-25, expires 2026-12-05, issue 278: Keep a Changelog repeats section headings per version until the hook reads the docs gate MD024 siblings_only setting -->
-<!-- markdownlint-disable-next-line MD024 -->
-### Added
+### Added in 0.1.0
 
 - Initial repository bootstrap for lusoris-cloud-images.
 - Standalone QEMU and Proxmox Packer HCL2 builders.
