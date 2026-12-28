@@ -23,6 +23,6 @@ Available Commands:
   standards   Inspect machine-verifiable CIS and BSI hardening standards
 
 Flags:
-  -h, --help   help for imago
+  -h, --help[=true|false]   help for imago
 
 Use "imago [command] --help" for more information about a command.
