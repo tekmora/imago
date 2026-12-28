@@ -20,9 +20,11 @@ jobs:
   build-matrix:
     name: Build Image (${{ matrix.flavor }})
     runs-on: ubuntu-26.04
-    # The slowest measured build job took 152 min (base-nvidia-legacy, 2026-10-18), the slowest
-    # successful one 115 min; without a bound a hung job runs until the 6 h platform default.
-    timeout-minutes: 240
+    # p95 of 37 successful build jobs 106.7 min (slowest 115.6 min), x2 rounded up, measured
+    # 2026-11-13; without a bound a hung job runs until the 6 h platform default. The praetor
+    # job-timeout gate (engine 3321dc68 and later) judges this reusable workflow statically
+    # (120 min ceiling), so the pin that brings that gate also needs a job-timeout exception.
+    timeout-minutes: 214
     permissions:
       contents: write # upload the image assets to the published release
       id-token: write # keyless provenance attestation via OIDC

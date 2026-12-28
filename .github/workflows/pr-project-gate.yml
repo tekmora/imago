@@ -21,6 +21,7 @@ jobs:
   validate-metadata:
     name: Validate PR Milestone & Metadata
     runs-on: ubuntu-26.04
+    timeout-minutes: 1  # p95 0.10 min x2, 20 successful runs, measured 2026-12-28
     steps:
       - name: Stop on a draft pull request
         if: github.event.pull_request.draft == true
