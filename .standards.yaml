@@ -89,15 +89,9 @@ exceptions:
     - rule: codespell
       path: tools/figures/player/player.js
       category: C
-      reason: "minified third-party interfig bundle the engine emits (ledger engine-emitted-player-lint-20261018); codespell reads mangled identifiers (ue, ot, Bu, Fo) as typos; renewed 2026-11-25 after the 2026-11-23 expiry"
-      entered: "2026-11-25"
-      expires: "2026-12-05"
-    - rule: backlog.caps.forge_alerts
-      tool: backlog
-      category: A
-      reason: "code-scanning #12 MaintainedID (Scorecard): repository created 2026-09-09, the 90-day age check clears on 2026-12-08; Category A, interval to that date; ledger finding-security-alerts-761e8013c4-20261025-1105"
-      entered: "2026-10-25"
-      expires: "2026-12-08"
+      reason: "minified third-party interfig bundle the engine emits (ledger engine-emitted-player-lint-20261018); replayed 2026-12-28: codespell 2.4.3 on this file flags ue, ot, Bu, Fo, fo and Ot on lines 9-10, all mangled identifiers; the file is locked byte for byte to the engine asset, so no local edit can fix it"
+      entered: "2026-12-28"
+      expires: "2027-01-07"
 register:
     sources:
         expected: 13
