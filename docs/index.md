@@ -1,86 +1,128 @@
 # imago
 
-> Enterprise-grade, hardened, hardware-accelerated cloud and bare-metal OS images with pre-baked runtimes.
->
-> Fleet identity `cordanaLLM/imago` (formerly `lusoris/lusoris-cloud-images`); see [ADR-0019](adr/0019-imago-fleet-migration-praetor-golusoris-planning-graph.md) and the [planning graph](tools/planning-graph.md).
+Imago builds Ubuntu disk images for virtual machines and bare metal with [Packer](https://developer.hashicorp.com/packer).
 
----
+[![CI Gates](https://github.com/tekmora/imago/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tekmora/imago/actions/workflows/ci.yml)
+[![Scorecard](https://github.com/tekmora/imago/actions/workflows/scorecard.yml/badge.svg?branch=main)](https://github.com/tekmora/imago/actions/workflows/scorecard.yml)
+[![Release Matrix](https://github.com/tekmora/imago/actions/workflows/release-matrix.yml/badge.svg?branch=main)](https://github.com/tekmora/imago/actions/workflows/release-matrix.yml)
 
-## What is imago?
+![A press stamps a stack of disk images](assets/brand/hero.png)
 
-`imago` is an automated OS image forge that builds production-ready, zero-bloat images for **virtualization** (Proxmox VE, Unraid, VMware ESXi, QEMU/KVM), **bare-metal servers**, and **public clouds**.
+[Compare images](flavors/matrix.md) · [Deploy on Proxmox VE](platforms/proxmox.md) · [Install on bare metal](platforms/baremetal.md) · [Check release assets](https://github.com/tekmora/imago/releases)
 
-Instead of deploying generic stock distributions that spend minutes pulling gigabytes of packages and container layers on first boot, `imago` provides:
+## Try the CLI
 
-- **Zero Base Bloat**: Complete purge of `snapd`, `lxd`, Ubuntu Pro telemetry, and unneeded documentation.
-- **Hardware Acceleration Tiers**: Tailored GPU driver stacks for Intel Arc/Xe, AMD Mesa & ROCm, and NVIDIA generational CUDA (Pascal 580, Ampere/Ada 595, Hopper/Blackwell Open Modules + Fabric Manager).
-- **Multi-Hypervisor Portability**: Coexisting `qemu-guest-agent` and `open-vm-tools` plus Unraid `virtiofs` and `9p` host sharing out of the box.
-- **Bare-Metal Performance Engine**: NVMe low-latency I/O scheduling, BBR congestion control, auto-growroot on first boot, and streaming direct flash (`imago-install-to-disk`).
-- **Resilient Global Time**: Cryptographically authenticated Network Time Security (NTS) using Cloudflare Anycast and European national metrology institutes (PTB, Netnod, SIDN, 3eck).
-- **Multi-Distribution Upstream Matrix**: Production foundation on Ubuntu 26.04/24.04 LTS for high-velocity hardware acceleration, backed by an authoritative roadmap ([ADR-0009](adr/0009-multi-distribution-base-roadmap.md)) expanding to Debian Bookworm/Trixie and Alpine Linux.
-- **Single Source of Truth (`versions.json`)**: Every upstream package, container image tag, and driver branch is centrally defined and automated via Renovate.
+With [Go](https://go.dev/) installed, build the CLI from the repository. These commands check the [image manifest](https://github.com/tekmora/imago/blob/main/versions.json), list base images and generate a cloud-init configuration without starting a virtual machine.
 
----
+```bash
+git clone https://github.com/tekmora/imago.git
+cd imago
+make build-cli
 
-## Architecture Overview
+./bin/imago manifest validate
+./bin/imago flavors list --tier base
+./bin/imago cloud-init generate --flavor base-generic --hostname node-01 --platform proxmox
+```
+
+## Build or deploy an image
+
+For a general-purpose machine, start with a [base image](flavors/base.md). For a specific workload, compare [container hosts](flavors/containers.md), [Kubernetes nodes](flavors/kubernetes.md) and [inference servers](flavors/ai-infer.md).
+
+### 1. Check for a published image
+
+The [releases page](https://github.com/tekmora/imago/releases) lists assets by tag. The Aegis OS prerelease is a test build for a separate project. For a specific Ubuntu flavor, check the [matrix](flavors/matrix.md) and use the local build below if the release has no matching image.
+
+### 2. Build and Boot-Test Any Flavor Locally
+
+Local image builds require [Packer](https://developer.hashicorp.com/packer) `= 1.16.1` with plugins `hashicorp/qemu = 1.1.7` and `hashicorp/proxmox = 1.2.4` (exact pins declared in [`packer/versions.pkr.hcl`](https://github.com/tekmora/imago/blob/main/packer/versions.pkr.hcl)), `qemu-system-x86_64` with `/dev/kvm` (or `PKR_VAR_accelerator=tcg` for emulation), `qemu-img`, `xorriso`, and `zstd`:
+
+```bash
+make init
+PKR_VAR_flavor=docker-generic make build FLAVOR=docker-generic
+python3 -I tools/ci/boot_smoke.py \
+  --image packer/output-images/docker-generic/imago-cloud-docker-generic.qcow2 \
+  --accel kvm
+```
+
+`PKR_VAR_flavor` sets Packer's `var.flavor` so artifacts land under `packer/output-images/<flavor>/` rather than the `base-generic` default. Alternatively, `./bin/imago build --backend local --flavor docker-generic` sets `-var=flavor=docker-generic` automatically and verifies your installed `packer` version and `hashicorp/qemu` plugin SHA-256 against [`versions.json`](https://github.com/tekmora/imago/blob/main/versions.json) before starting Packer, writing artifacts and logs under `./output-images/` ([CLI Build Guide](tools/cli-mcp.md#24-local-builds-and-plan-validation-build), [Boot Smoke Test](tools/boot-smoke.md)).
+
+### 3. Automate with the CLI & MCP Server
+
+The `imago` binary serves both operators and coding agents (Codex, Gemini, Antigravity, opencode, Claude Code, and MCP-capable editors) over JSON-RPC stdio or streamable HTTP:
+
+```bash
+./bin/imago standards get k8s-node-cilium
+./bin/imago build --flavor k8s-node-cilium --backend github --dry-run
+./bin/imago mcp --transport stdio
+```
+
+See the complete subcommand and 14-tool schema reference in [Imago CLI & MCP](tools/cli-mcp.md).
+
+## How the build works
+
+Imago (pronounced *ih-MAH-go*) takes its name from the Latin *imāgō*, meaning image. A single manifest supplies the versions for disk images and iPXE network boot files.
 
 ```mermaid
 flowchart TD
-    %% Semantic class definitions with vibrant, high-contrast jewel palettes
-    classDef ssot fill:#0284c7,stroke:#0369a1,stroke-width:2px,color:#ffffff
-    classDef foundation fill:#d97706,stroke:#b45309,stroke-width:2px,color:#ffffff
-    classDef tiers fill:#e11d48,stroke:#be123c,stroke-width:2px,color:#ffffff
-    classDef artifacts fill:#4338ca,stroke:#3730a3,stroke-width:2px,color:#ffffff
-    classDef platforms fill:#059669,stroke:#047857,stroke-width:2px,color:#ffffff
-
-    subgraph Inputs["1. Upstream & Declarative SSOT"]
-        Upstream["Upstream Base OS Matrix<br/><small>Ubuntu LTS Core · Debian · Alpine Roadmap</small>"]:::ssot
-        SSOT[("versions.json<br/><small>Single Source of Truth (BOM)</small>")]:::ssot
+    subgraph Inputs["1. Declarative Source of Truth"]
+        Upstream["Ubuntu 26.04 Cloud Image (amd64)"]
+        SSOT[("versions.json & versions.schema.json")]
     end
 
-    subgraph Core["2. Hardened Foundation (Stages 00–25)"]
-        S0["00-base-strip<br/><small>Purge snapd & telemetry</small>"]:::foundation
-        S1["05-hypervisor-agents<br/><small>QEMU + VMware + VirtFS</small>"]:::foundation
-        S2["10-network-time<br/><small>Multi-peer Anycast NTS</small>"]:::foundation
-        S3["20-kernel-sysctl<br/><small>CIS L2 & BBR Congestion</small>"]:::foundation
-        S4["25-baremetal-tuning<br/><small>NVMe mq-deadline & ZRAM</small>"]:::foundation
+    subgraph Foundation["2. Hardened Foundation (Provisioners 00–25)"]
+        S0["00-base-strip: purge snapd & telemetry, harden sshd"]
+        S1["05-hypervisor-agents: QEMU + VMware + virtiofs/9p"]
+        S2["10-network-time: Cloudflare Anycast & Stratum-1 NTS"]
+        S3["20-kernel-sysctl: CIS sysctl baseline & TCP BBR"]
+        S4["25-baremetal-tuning: microcode, IOMMU, imago-install-to-disk"]
         S0 --> S1 --> S2 --> S3 --> S4
     end
 
-    subgraph Tiers["3. The 4D Production Matrix (44 Flavors across 7 Tiers)"]
-        direction TB
-        T1["Tier 1: Minimal Base OS<br/><small>Generic · Intel · AMD · NVIDIA 580/595/615/Open (8)</small>"]:::tiers
-        T2["Tier 2: Container Hosts<br/><small>Docker CE · Podman Quadlet · GPU Passthrough (7)</small>"]:::tiers
-        T3["Tier 3: Enterprise K8s Nodes<br/><small>containerd 2.3.5 · Cilium / Calico / Flannel · kube-vip (9)</small>"]:::tiers
-        T4["Tier 4: K3s Edge Fleet<br/><small>Agent Flavors · Server Master · GPU Passthrough (5)</small>"]:::tiers
-        T5["Tier 5: CloudNative & Storage<br/><small>Immutable Read-Only · NVMe-oF · ZFS · CNPG (4)</small>"]:::tiers
-        T6["Tier 6: AI & LLM Inference<br/><small>NUMA · THP · vLLM · Ollama · OpenVINO (6)</small>"]:::tiers
-        T7["Tier 7: Homelab Appliances<br/><small>Vision NVR · Gateway DNS · Media · CI Runner · Game Server (5)</small>"]:::tiers
+    subgraph Matrix["3. Workload & Hardware Provisioners (44 Flavors)"]
+        GPU["Stages 30–37: Intel Xe · AMD Mesa/ROCm 7.2.4 · NVIDIA 580/595/615"]
+        Run["Stages 40–79: Docker 29.8 · Podman · K8s 1.37.0 · K3s · ZFS · AI · Homelab"]
+        Tail["Stages 80–99: imago-netroot dracut initrd · structure tests · account seal"]
+        GPU --> Run --> Tail
     end
 
-    subgraph Delivery["4. Universal Hypervisor & Bare-Metal Delivery"]
-        Artifacts[("Production Artifacts<br/><small>.qcow2.zst · .raw.zst · .vmdk.zst</small>")]:::artifacts
-        Platforms(["Proxmox VE · Unraid · VMware ESXi · Cloud Providers · Bare-Metal Install"]):::platforms
-        Artifacts --> Platforms
+    subgraph Outputs["4. Verified Artifacts & Tooling"]
+        Images[".qcow2.zst · .raw.zst · iPXE netboot · Syft SBOMs · Cosign & SLSA L3"]
+        CLI["imago Go CLI & MCP Server: catalog · cloud-init · local build · standards"]
     end
 
-    Inputs --> Core
-    Core --> Tiers
-    Tiers --> Artifacts
-
-    style Inputs fill:none,stroke:#0284c7,stroke-width:2px,stroke-dasharray: 4 4
-    style Core fill:none,stroke:#d97706,stroke-width:2px,stroke-dasharray: 4 4
-    style Tiers fill:none,stroke:#e11d48,stroke-width:2px,stroke-dasharray: 4 4
-    style Delivery fill:none,stroke:#4338ca,stroke-width:2px,stroke-dasharray: 4 4
+    Inputs --> Foundation
+    Foundation --> Matrix
+    Tail --> Images
+    SSOT --> CLI
 ```
 
----
+## 44 Flavors Across 7 Workload Tiers
 
-## Quick Navigation
+Explore every flavor interactively in the [4D Flavor Matrix & Explorer](flavors/matrix.md) or browse [`FLAVORS.md`](https://github.com/tekmora/imago/blob/main/FLAVORS.md):
 
-- [Explore the 4D Flavor Matrix](flavors/matrix.md)
-- [Proxmox VE Deployment Guide](platforms/proxmox.md)
-- [Unraid VM & VirtFS Guide](platforms/unraid.md)
-- [VMware ESXi Import Guide](platforms/vmware.md)
-- [Bare-Metal NVMe Flashing Guide](platforms/baremetal.md)
-- [Architecture Decision Records (ADRs)](adr/README.md)
+| Tier | Count | Hardware Acceleration | Pinned Runtime & Stack Highlights | Tier Guide |
+| :--- | :---: | :--- | :--- | :--- |
+| **1. Base Cloud OS** | 8 | VirtIO, Intel Xe/Arc, AMD Mesa, NVIDIA 580/595/615 | Hardened Ubuntu 26.04, Anycast NTS, QEMU + VMware agents, Enroot (`3.4.1`, datacenter) | [Base OS](flavors/base.md) |
+| **2. Container Hosts** | 7 | VirtIO, Intel QuickSync, AMD ROCm `7.2.4`, NVIDIA CDI | Docker CE `29.8`, Docker Compose v2, Podman 5.x, CDI device specs | [Docker & Podman](flavors/containers.md) |
+| **3. Kubernetes Nodes** | 9 | VirtIO, Intel Arc, AMD ROCm `7.2.4`, NVIDIA 595/615 | containerd `2.4.2`, kubelet/kubeadm `1.37.0`, optional Cilium/Calico/Flannel preheat | [Kubernetes Nodes](flavors/kubernetes.md) |
+| **4. K3s Edge Fleet** | 5 | VirtIO, Intel QuickSync, AMD ROCm `7.2.4`, NVIDIA 595 | K3s `v1.36.4+k3s1` lightweight agents and standalone SQLite control plane | [K3s Edge Fleet](flavors/k3s.md) |
+| **5. Cloud-Native & Storage** | 4 | VirtIO, NVMe-oF TCP, OpenZFS 2.3 | Read-only root immutability, OpenZFS, iSCSI/multipath, CloudNativePG kernel tuning | [Cloud-Native & Storage](flavors/cloudnative.md) |
+| **6. AI & LLM Inference** | 6 | CPU AMX/AVX-512, Intel Xe2, AMD ROCm `7.2.4`, NVIDIA 595/615 | Transparent Hugepages, NUMA tuning, OpenVINO/Level Zero, CUDA `13.2`/`13.4` | [AI & LLM Inference](flavors/ai-infer.md) |
+| **7. Homelab Appliances** | 5 | Coral Edge TPU, QuickSync, VA-API, ARM64 binfmt, `i386` | Vision NVR, WireGuard/DNS gateway, media transcoding, Buildx CI runner, SteamCMD | [Homelab Appliances](flavors/homelab-appliances.md) |
+
+## Caveats & Current Scope
+
+- **Active base OS and CPU architecture**: Packer builds currently target `amd64` Ubuntu `26.04` (`resolute`). Debian, Alpine ([ADR-0009](adr/0009-multi-distribution-base-roadmap.md)), and `arm64`/`riscv64` image pipelines ([ADR-0012](adr/0012-universal-arch-containerd2-and-dualstack-hardening.md)) are roadmap specifications, not active Packer targets.
+- **Release cadence vs full 44-flavor catalog**: Automated release and weekly workflows build `base-generic`, `docker-generic`, and `k8s-node-generic`; the other 41 flavors run via manual `release-matrix.yml` dispatch or local KVM builds.
+- **Fail-closed remote build backends**: `imago build` executes only `--backend local`; remote backends support `--dry-run` plan validation and refuse execution ([ADR-0031](adr/0031-fail-closed-build-dispatch.md), [ADR-0032](adr/0032-local-packer-executor.md)). MCP `trigger_build` refuses all execution backends, including `local`, to prevent unattended KVM builds on shared hosts.
+- **Imageless helpers & VMware VMDK conversion**: `imago apply` emits a bash script referencing `packer/provisioners/*.sh` in a local checkout, `imago boot` emits a POSIX-quoted `qemu-system-x86_64` direct-kernel command, and VMware `.vmdk` files are converted from `.qcow2` via `qemu-img convert -O vmdk` ([VMware Guide](platforms/vmware.md)).
+- **Go module path & ownership history**: Hosted at [`tekmora/imago`](https://github.com/tekmora/imago) (formerly `cordanaLLM/imago` and `lusoris/lusoris-cloud-images`; see [ADR-0019](adr/0019-imago-fleet-migration-praetor-golusoris-planning-graph.md)). Because [`go.mod`](https://github.com/tekmora/imago/blob/main/go.mod) still declares `module github.com/cordanaLLM/imago`, compile the CLI from a git checkout (`make build-cli`).
+
+## Documentation Map & Upstream Ecosystem
+
+- **Hardware Acceleration**: [Architectures & Form Factors](hardware/architectures-and-form-factors.md) · [NVIDIA Generational CUDA](hardware/nvidia.md) · [Intel Arc, Xe & Flex](hardware/intel.md) · [AMD Radeon & ROCm](hardware/amd.md)
+- **Security & Standards**: [Engineering Principles](principles.md) · [CIS Benchmark Baseline](security/cis-baseline.md) · [Global Anycast NTS Time](security/time-nts.md) · [Supply Chain & Attestation](security/supply-chain.md) · [Flavor Hardening Standards](standards/flavor-hardening-standards.md) · [Image Optimization & Slimming](standards/image-optimization-and-hardening.md) · [Open Standards Architecture](standards/open-standards-architecture.md)
+- **Operations & Connected Stack**: [Aegis OS Build & Release](operations/aegis-build.md) (**Aegis-OS**, `/ˈiːdʒɪs/`, Greek *aigís*, "protective shield") · [Sister Kernel Forge Blueprint](operations/sister-repo-kernel-forge-blueprint.md) (**nucleus**, `/ˈnjuːkliəs/`, Latin *nucleus*, "kernel") · [Maintenance Cadences](operations/maintenance-cadence.md) · [Planning Graph](tools/planning-graph.md) · [Hook Refusal Proof](tools/hook-proof.md)
+- **Governance & Records**: [ADR Index (`0001`–`0037`)](adr/README.md) · [Contributing Guide](community/contributing.md) · [Security Policy & Audits](community/security.md) · [Governance](community/governance.md) · [Repository Rule Crosswalk](repository-rule-crosswalk.md)
+- **Upstream Projects**: [Ubuntu Cloud Images](https://cloud-images.ubuntu.com/) · [HashiCorp Packer](https://www.packer.io/) · [QEMU](https://www.qemu.org/) · [Kubernetes](https://kubernetes.io/) · [K3s](https://k3s.io/) · [containerd](https://containerd.io/) · [Docker Engine](https://docs.docker.com/engine/) · [Podman](https://podman.io/) · [chrony](https://chrony-project.org/) · [systemd mkosi](https://github.com/systemd/mkosi) · [Sigstore Cosign](https://github.com/sigstore/cosign) · [Anchore Syft](https://github.com/anchore/syft) · [golusoris](https://github.com/plurano/golusoris) · **Praetor** (`/ˈpriːtɔːr/`, Latin *praetor*, "magistrate", [`tekmora/praetor`](https://github.com/tekmora/praetor))
+- **License**: [European Union Public Licence 1.2 (`EUPL-1.2`)](https://github.com/tekmora/imago/blob/main/LICENSE) for every revision after commit [`44a6bfa`](https://github.com/tekmora/imago/commit/44a6bfa239ee33ef209e3f25035905b1bc0716c5) ([ADR-0023](adr/0023-eupl-1.2-licence-and-reuse-annotations.md)).

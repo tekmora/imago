@@ -1,13 +1,19 @@
 site_name: imago
-site_description: Enterprise-grade, hardened, hardware-accelerated cloud and bare-metal OS image forge
-site_url: https://cordanallm.github.io/imago
-repo_url: https://github.com/cordanaLLM/imago
-repo_name: cordanaLLM/imago
+site_description: Hardened, hardware-accelerated Ubuntu 26.04 OS image builder with Packer templates, shell provisioners, and a Go CLI/MCP server
+site_url: https://tekmora.github.io/imago/
+repo_url: https://github.com/tekmora/imago
+repo_name: tekmora/imago
 edit_uri: edit/main/docs/
 copyright: "Copyright &copy; 2026 The Lusoris Authors — EUPL-1.2"
 
+validation:
+  links:
+    unrecognized_links: warn
+
 theme:
   name: material
+  logo: assets/brand/logo.png
+  favicon: assets/brand/logo.png
   language: en
   palette:
     - scheme: slate
@@ -24,10 +30,12 @@ theme:
         name: Switch to dark mode
   features:
     - navigation.instant
-    - navigation.tracking
     - navigation.tabs
     - navigation.sections
+    - navigation.path
+    - navigation.footer
     - navigation.top
+    - toc.follow
     - search.suggest
     - search.highlight
     - content.code.copy
@@ -54,93 +62,94 @@ markdown_extensions:
       permalink: true
 
 nav:
-  - Home: index.md
-  - Flavor Matrix:
-      - Overview & Explorer: flavors/matrix.md
-      - Base Flavors: flavors/base.md
-      - Docker & Podman: flavors/containers.md
-      - Kubernetes Nodes: flavors/kubernetes.md
-      - K3s Edge Fleet: flavors/k3s.md
-      - CloudNative & Storage: flavors/cloudnative.md
-      - AI & LLM Inference: flavors/ai-infer.md
-      - Homelab Appliances: flavors/homelab-appliances.md
-  - Hypervisors & Platforms:
+  - Getting Started:
+      - Overview & Quickstart: index.md
+      - CLI & MCP Server: tools/cli-mcp.md
+      - Boot Smoke Test: tools/boot-smoke.md
+  - Flavors:
+      - Matrix & Explorer (44): flavors/matrix.md
+      - Base OS (8): flavors/base.md
+      - Docker & Podman (7): flavors/containers.md
+      - Kubernetes Nodes (9): flavors/kubernetes.md
+      - K3s Edge Fleet (5): flavors/k3s.md
+      - Cloud-Native & Storage (4): flavors/cloudnative.md
+      - AI & LLM Inference (6): flavors/ai-infer.md
+      - Homelab Appliances (5): flavors/homelab-appliances.md
+  - Platforms:
       - Proxmox VE: platforms/proxmox.md
-      - Unraid: platforms/unraid.md
+      - Bare-Metal & iPXE Netboot: platforms/baremetal.md
+      - QEMU, Cloud & OpenStack: platforms/cloud.md
+      - Unraid (VirtFS): platforms/unraid.md
       - TrueNAS SCALE: platforms/truenas.md
-      - NAS Appliances & Storage: platforms/nas-appliances.md
+      - NAS & Storage Appliances: platforms/nas-appliances.md
       - VMware ESXi: platforms/vmware.md
       - macOS (Apple Silicon): platforms/macos.md
       - Windows (WSL2 & Hyper-V): platforms/windows.md
-      - Bare-Metal & iPXE: platforms/baremetal.md
-      - Cloud Generic: platforms/cloud.md
-  - Hardware Acceleration:
+  - Hardware:
       - Architectures & Form Factors: hardware/architectures-and-form-factors.md
-      - Intel Arc / Xe / Flex: hardware/intel.md
-      - AMD Radeon & ROCm: hardware/amd.md
       - NVIDIA Generational CUDA: hardware/nvidia.md
-  - Standards & Architecture:
+      - Intel Arc, Xe & Flex: hardware/intel.md
+      - AMD Radeon & ROCm: hardware/amd.md
+  - Security & Standards:
+      - Engineering Principles: principles.md
+      - Supply Chain & Attestation: security/supply-chain.md
+      - CIS Benchmark Baseline: security/cis-baseline.md
+      - Authenticated NTS Time: security/time-nts.md
       - Flavor Hardening Standards: standards/flavor-hardening-standards.md
       - Image Optimization & Slimming: standards/image-optimization-and-hardening.md
       - Open Standards Architecture: standards/open-standards-architecture.md
       - Hardware & Datacenter Survey: standards/hardware-market-and-datacenter-survey.md
-  - Tools & Operations:
-      - Imago CLI & MCP: tools/cli-mcp.md
+  - Operations:
+      - Aegis OS Build & Release: operations/aegis-build.md
+      - Sister Kernel Forge (nucleus): operations/sister-repo-kernel-forge-blueprint.md
+      - Maintenance Cadences & SOPs: operations/maintenance-cadence.md
       - Planning Graph & Todo Routing: tools/planning-graph.md
       - Hook Refusal Proof: tools/hook-proof.md
-      - Boot Smoke Test: tools/boot-smoke.md
-      - Maintenance Cadences & SOPs: operations/maintenance-cadence.md
-      - AI Studio & Managed Agents Fleet: operations/managed-agents.md
-      - Sister Repo Kernel Forge Blueprint: operations/sister-repo-kernel-forge-blueprint.md
-      - Aegis OS Image Build & Release: operations/aegis-build.md
-  - Security & Time:
-      - CIS Benchmark Baseline: security/cis-baseline.md
-      - Global Anycast NTS Time: security/time-nts.md
-      - Supply Chain & Attestation: security/supply-chain.md
-  - Architecture Decisions (ADRs):
-      - ADR Index: adr/README.md
-      - "0001: Declarative Version Manifest": adr/0001-declarative-version-manifest.md
-      - "0002: Global Anycast NTS Time": adr/0002-global-anycast-nts-time.md
-      - "0003: NVIDIA Generational Segmentation": adr/0003-nvidia-generational-segmentation.md
-      - "0004: Hypervisor Agent Coexistence": adr/0004-hypervisor-agent-coexistence.md
-      - "0005: Bare-Metal Streaming Install": adr/0005-baremetal-streaming-install.md
-      - "0006: K3s Edge Fleet Flavors": adr/0006-k3s-edge-fleet-flavors.md
-      - "0007: CloudNative & CNCF Storage Appliances": adr/0007-cloudnative-and-cncf-storage-appliances.md
-      - "0008: Specialized Homelab Appliances": adr/0008-specialized-homelab-appliances.md
-      - "0009: Multi-Distribution Base OS Roadmap": adr/0009-multi-distribution-base-roadmap.md
-      - "0010: Container Ecosystem Runtimes & Tooling": adr/0010-container-ecosystem-runtimes-and-tooling.md
-      - "0011: Enterprise Golden Image Compliance & Lifecycle": adr/0011-enterprise-golden-image-compliance-and-lifecycle.md
-      - "0012: Universal Arch, Containerd 2.x & Hardening": adr/0012-universal-arch-containerd2-and-dualstack-hardening.md
-      - "0013: Hindsight Semantic Memory & MCP": adr/0013-hindsight-semantic-memory-mcp.md
-      - "0014: Automated Dependency Management & CodeQL": adr/0014-automated-dependency-management-renovate.md
-      - "0015: Progressive Agent Skills & Staged MCP Operations": adr/0015-progressive-agent-skills-and-staged-mcp-operations.md
-      - "0016: Hypervisor & Image Runtime Optimizations": adr/0016-hypervisor-and-image-runtime-optimizations.md
-      - "0017: Developer Workstations, Single-Node K8s & Orchestration": adr/0017-developer-workstations-single-node-k8s-and-orchestration-expansion.md
-      - "0019: Fleet Migration to cordanaLLM/imago": adr/0019-imago-fleet-migration-praetor-golusoris-planning-graph.md
-      - "0020: Aegis Product-Input Contract Acceptance": adr/0020-aegis-product-input-contract-acceptance.md
-      - "0021: Pinned Kernel Artifact Contract with nucleus": adr/0021-pinned-kernel-artifact-contract-with-nucleus.md
-      - "0022: Fail-Closed Provisioners & Declared Main Protection": adr/0022-fail-closed-provisioners-and-declared-main-protection.md
-      - "0023: EUPL-1.2 Licence & REUSE Annotations": adr/0023-eupl-1.2-licence-and-reuse-annotations.md
-      - "0024: Product-Result Emitter & Signature Reference Form": adr/0024-product-result-emitter-and-signature-reference-form.md
-      - "0025: Forge as Record of Open Work & Frozen Planning Graph": adr/0025-forge-as-record-of-open-work-and-frozen-planning-graph.md
-      - "0026: Required Checks Accept Only Detector-Decided Skips": adr/0026-required-checks-accept-only-detector-decided-skips.md
-      - "0027: Pull Request Jobs Never Skip; Each Job Filters Its Own Paths": adr/0027-pull-request-jobs-never-skip-path-filter-per-job.md
-      - "0028: One Reason Bound for Every Contract Parser": adr/0028-one-reason-bound-for-every-contract-parser.md
-      - "0029: A Planning Step Reopens When Its Acceptance Is Unmet": adr/0029-a-planning-step-reopens-when-its-acceptance-is-unmet.md
-      - "0030: The Kernel Requirement Decoder Follows the Schema Owner": adr/0030-kernel-requirement-decoder-follows-the-schema-owner.md
-      - "0031: Fail-Closed Build Dispatch": adr/0031-fail-closed-build-dispatch.md
-      - "0032: Local Packer Executor": adr/0032-local-packer-executor.md
-      - "0033: Aegis Build Workflow": adr/0033-aegis-build-workflow.md
-      - "0034: iPXE Netboot": adr/0034-ipxe-netboot.md
-      - "0035: Required Checks Wait Only for Gate Workflows": adr/0035-required-checks-wait-only-for-gate-workflows.md
-      - "0018: NAS & Storage Appliance Ecosystem": adr/0018-nas-and-storage-appliance-ecosystem.md
-  - Engineering & Governance:
-      - Engineering Principles: principles.md
-      - Repository Crosswalk: repository-rule-crosswalk.md
-  - Community:
-      - Contributing Guide: community/contributing.md
-      - Security Policy & Audits: community/security.md
-      - Code of Conduct: community/code-of-conduct.md
-      - Governance: community/governance.md
-
-
+      - AI Studio & Managed Agents: operations/managed-agents.md
+  - Governance & ADRs:
+      - Community & Policy:
+          - Contributing Guide: community/contributing.md
+          - Security Policy & Audits: community/security.md
+          - Governance: community/governance.md
+          - Code of Conduct: community/code-of-conduct.md
+          - Repository Rule Crosswalk: repository-rule-crosswalk.md
+      - Architecture Decisions (0001–0038):
+          - ADR Index: adr/README.md
+          - "0001: Declarative Version Manifest": adr/0001-declarative-version-manifest.md
+          - "0002: Global Anycast NTS Time": adr/0002-global-anycast-nts-time.md
+          - "0003: NVIDIA Generational Segmentation": adr/0003-nvidia-generational-segmentation.md
+          - "0004: Hypervisor Agent Coexistence": adr/0004-hypervisor-agent-coexistence.md
+          - "0005: Bare-Metal Streaming Install": adr/0005-baremetal-streaming-install.md
+          - "0006: K3s Edge Fleet Flavors": adr/0006-k3s-edge-fleet-flavors.md
+          - "0007: CloudNative & CNCF Storage Appliances": adr/0007-cloudnative-and-cncf-storage-appliances.md
+          - "0008: Specialized Homelab Appliances": adr/0008-specialized-homelab-appliances.md
+          - "0009: Multi-Distribution Base OS Roadmap": adr/0009-multi-distribution-base-roadmap.md
+          - "0010: Container Ecosystem Runtimes & Tooling": adr/0010-container-ecosystem-runtimes-and-tooling.md
+          - "0011: Enterprise Golden Image Compliance & Lifecycle": adr/0011-enterprise-golden-image-compliance-and-lifecycle.md
+          - "0012: Universal Arch, Containerd 2.x & Hardening": adr/0012-universal-arch-containerd2-and-dualstack-hardening.md
+          - "0013: Hindsight Semantic Memory & MCP": adr/0013-hindsight-semantic-memory-mcp.md
+          - "0014: Automated Dependency Management & CodeQL": adr/0014-automated-dependency-management-renovate.md
+          - "0015: Progressive Agent Skills & Staged MCP Operations": adr/0015-progressive-agent-skills-and-staged-mcp-operations.md
+          - "0016: Hypervisor & Image Runtime Optimizations": adr/0016-hypervisor-and-image-runtime-optimizations.md
+          - "0017: Developer Workstations, Single-Node K8s & Orchestration": adr/0017-developer-workstations-single-node-k8s-and-orchestration-expansion.md
+          - "0018: NAS & Storage Appliance Ecosystem": adr/0018-nas-and-storage-appliance-ecosystem.md
+          - "0019: Fleet Migration to cordanaLLM/imago": adr/0019-imago-fleet-migration-praetor-golusoris-planning-graph.md
+          - "0020: Aegis Product-Input Contract Acceptance": adr/0020-aegis-product-input-contract-acceptance.md
+          - "0021: Pinned Kernel Artifact Contract with nucleus": adr/0021-pinned-kernel-artifact-contract-with-nucleus.md
+          - "0022: Fail-Closed Provisioners & Declared Main Protection": adr/0022-fail-closed-provisioners-and-declared-main-protection.md
+          - "0023: EUPL-1.2 Licence & REUSE Annotations": adr/0023-eupl-1.2-licence-and-reuse-annotations.md
+          - "0024: Product-Result Emitter & Signature Reference Form": adr/0024-product-result-emitter-and-signature-reference-form.md
+          - "0025: Forge as Record of Open Work & Frozen Planning Graph": adr/0025-forge-as-record-of-open-work-and-frozen-planning-graph.md
+          - "0026: Required Checks Accept Only Detector-Decided Skips": adr/0026-required-checks-accept-only-detector-decided-skips.md
+          - "0027: Pull Request Jobs Never Skip; Each Job Filters Its Own Paths": adr/0027-pull-request-jobs-never-skip-path-filter-per-job.md
+          - "0028: One Reason Bound for Every Contract Parser": adr/0028-one-reason-bound-for-every-contract-parser.md
+          - "0029: A Planning Step Reopens When Its Acceptance Is Unmet": adr/0029-a-planning-step-reopens-when-its-acceptance-is-unmet.md
+          - "0030: The Kernel Requirement Decoder Follows the Schema Owner": adr/0030-kernel-requirement-decoder-follows-the-schema-owner.md
+          - "0031: Fail-Closed Build Dispatch": adr/0031-fail-closed-build-dispatch.md
+          - "0032: Local Packer Executor": adr/0032-local-packer-executor.md
+          - "0033: Aegis Build Workflow": adr/0033-aegis-build-workflow.md
+          - "0034: iPXE Netboot": adr/0034-ipxe-netboot.md
+          - "0035: Required Checks Wait Only for Gate Workflows": adr/0035-required-checks-wait-only-for-gate-workflows.md
+          - "0036: Required Checks Count Run Time, Not Queue Time": adr/0036-required-checks-clock-starts-at-check-start.md
+          - "0037: Release Build in Reusable Workflow with Provenance": adr/0037-release-build-in-reusable-workflow-with-provenance.md
+          - "0038: Scope of the Provisioner Pin Reader": adr/0038-scope-of-the-provisioner-pin-reader.md

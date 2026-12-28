@@ -3,13 +3,13 @@ version: 1
 # Target identity per the Aegis-OS connected stack contract; the GitHub
 # transfer from lusoris/lusoris-cloud-images is tracked in planning/plan.json.
 repository:
-    owner: cordanaLLM
+    owner: tekmora
     name: imago
     visibility: public
     # Description, homepage and topics repeat what the forge carries today, so a remote sync
     # writes none of them. Public metadata changes with the first release under the new names.
     description: "Production-grade, hardened, hardware-accelerated cloud and bare-metal OS image forge on Ubuntu 26.04."
-    homepage: "https://cordanallm.github.io/imago/"
+    homepage: "https://tekmora.github.io/imago/"
     topics:
       - bare-metal
       - cdi

@@ -46,6 +46,8 @@ class TestDocsIntegrity:
         """Verify every markdown file declared in mkdocs.yml nav exists on disk."""
         assert MKDOCS_CONFIG.exists(), "mkdocs.yml is missing"
         config = yaml.load(MKDOCS_CONFIG.read_text(encoding="utf-8"), Loader=MkDocsLoader)
+        assert config["site_url"] == "https://tekmora.github.io/imago/"
+        assert config["repo_url"] == "https://github.com/tekmora/imago"
         nav = config.get("nav", [])
         nav_files = extract_nav_paths(nav)
 
