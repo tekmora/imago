@@ -14,6 +14,9 @@ moves the clocks:
 - once every gate check has completed, a conclusion other than `success` fails the wait;
   as in the action, no conclusion is judged earlier, because the CodeQL check of code
   scanning is updated in place while its analyses upload (run 39198928256);
+- a `skipped` review of the two bots in `REVIEW_BOTS`, matched by app id and check name,
+  does not fail the wait and is named in the result (ADR-0041); it never counts as a gate
+  check that ran, so skipped reviews alone keep the wait open;
 - a check runs at most `GATE_RUN_MINUTES` from its own `started_at`, counted only while
   it is `in_progress`: a queued check run already carries its creation time as
   `started_at`, and the forge moves it to the job start (run 39204073732 failed five gate
@@ -49,6 +52,11 @@ PER_PAGE = 100
 TIMEOUT_SECONDS = 30
 MAX_API_ERRORS = 3
 API = "https://api.github.com"
+# App id -> check name of the review bots whose `skipped` conclusion is accepted (ADR-0041).
+REVIEW_BOTS = {
+    347564: "CodeRabbit",  # app coderabbitai
+    48477: "Sourcery review",  # app sourcery-ai
+}
 
 
 def parse_time(value: str) -> datetime.datetime:
@@ -67,6 +75,12 @@ def newest_gate_checks(runs: list[dict], keep: re.Pattern[str], own: str) -> dic
     return newest
 
 
+def is_skipped_review(run: dict) -> bool:
+    """Whether a completed run is a review that one of `REVIEW_BOTS` skipped."""
+    app_id = (run.get("app") or {}).get("id")
+    return run["conclusion"] == "skipped" and app_id in REVIEW_BOTS and run["name"] == REVIEW_BOTS[app_id]
+
+
 def verdict(checks: dict[str, dict], now: datetime.datetime) -> tuple[str, str]:
     """`pass`, `fail` or `wait` for the gate checks at `now`, with the reason."""
     bound = datetime.timedelta(minutes=GATE_RUN_MINUTES)
@@ -80,12 +94,15 @@ def verdict(checks: dict[str, dict], now: datetime.datetime) -> tuple[str, str]:
     open_checks = sorted(n for n, r in checks.items() if r["status"] != "completed")
     if open_checks:
         return "wait", "waiting for: " + ", ".join(open_checks)
-    if not checks:
+    skipped = sorted(n for n, r in checks.items() if is_skipped_review(r))
+    judged = {n: r for n, r in checks.items() if n not in skipped}
+    if not judged:
         return "wait", "no gate check reported yet"
-    failed = sorted(f"{n} ({r['conclusion']})" for n, r in checks.items() if r["conclusion"] != "success")
+    failed = sorted(f"{n} ({r['conclusion']})" for n, r in judged.items() if r["conclusion"] != "success")
     if failed:
         return "fail", "did not succeed: " + ", ".join(failed)
-    return "pass", f"{len(checks)} gate checks succeeded"
+    note = "; skipped: " + ", ".join(skipped) if skipped else ""
+    return "pass", f"{len(judged)} gate checks succeeded{note}"
 
 
 def https_opener() -> urllib.request.OpenerDirector:

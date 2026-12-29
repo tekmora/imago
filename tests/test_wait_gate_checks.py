@@ -54,7 +54,14 @@ def stamp(minutes: float) -> str:
 
 
 def check(
-    name: str, clock: SimClock, queued: float, runs: float | None, *, conclusion: str = "success", run_id: int = 1
+    name: str,
+    clock: SimClock,
+    queued: float,
+    runs: float | None,
+    *,
+    conclusion: str = "success",
+    run_id: int = 1,
+    app_id: int | None = None,
 ):
     """One check run as the forge reports it at the clock's time.
 
@@ -63,10 +70,26 @@ def check(
     """
     minute = clock.elapsed / 60
     if minute < queued:
-        return {"id": run_id, "name": name, "status": "queued", "conclusion": None, "started_at": stamp(0)}
-    if runs is None or minute < queued + runs:
-        return {"id": run_id, "name": name, "status": "in_progress", "conclusion": None, "started_at": stamp(queued)}
-    return {"id": run_id, "name": name, "status": "completed", "conclusion": conclusion, "started_at": stamp(queued)}
+        run: dict[str, object] = {
+            "id": run_id,
+            "name": name,
+            "status": "queued",
+            "conclusion": None,
+            "started_at": stamp(0),
+        }
+    elif runs is None or minute < queued + runs:
+        run = {"id": run_id, "name": name, "status": "in_progress", "conclusion": None, "started_at": stamp(queued)}
+    else:
+        run = {
+            "id": run_id,
+            "name": name,
+            "status": "completed",
+            "conclusion": conclusion,
+            "started_at": stamp(queued),
+        }
+    if app_id is not None:
+        run["app"] = {"id": app_id}
+    return run
 
 
 def run_wait(forge) -> tuple[int, float]:
@@ -159,3 +182,159 @@ def test_job_bound_sits_just_above_the_outer_bound():
     """The job bound must not cut the wait short, nor leave a stuck wait running for long."""
     job = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["required-checks"]
     assert OUTER_MINUTES < job["timeout-minutes"] <= OUTER_MINUTES + 10
+
+
+CODERABBIT = (347564, "CodeRabbit")
+SOURCERY = (48477, "Sourcery review")
+BOTS = [CODERABBIT, SOURCERY]
+
+
+@pytest.mark.parametrize(("app_id", "bot_name"), BOTS)
+def test_skipped_bot_review_passes_and_logs_skip(app_id: int, bot_name: str, capsys: pytest.CaptureFixture[str]):
+    """Planted (ADR-0041): a skipped review from CodeRabbit or Sourcery passes and is named in the log."""
+    code, _ = run_wait(
+        lambda c: [
+            check("Pytest", c, 0, 2, run_id=1),
+            check(bot_name, c, 0, 1, conclusion="skipped", run_id=2, app_id=app_id),
+        ]
+    )
+    assert code == 0
+    assert f"pass: 1 gate checks succeeded; skipped: {bot_name}" in capsys.readouterr().out
+
+
+def test_both_bots_skipped_passes_and_names_both(capsys: pytest.CaptureFixture[str]):
+    code, _ = run_wait(
+        lambda c: [
+            check("Pytest", c, 0, 2, run_id=1),
+            check("Sourcery review", c, 0, 1, conclusion="skipped", run_id=2, app_id=48477),
+            check("CodeRabbit", c, 0, 1, conclusion="skipped", run_id=3, app_id=347564),
+        ]
+    )
+    assert code == 0
+    assert "pass: 1 gate checks succeeded; skipped: CodeRabbit, Sourcery review" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("app_id", "bot_name"), BOTS)
+def test_succeeded_bot_review_passes(app_id: int, bot_name: str, capsys: pytest.CaptureFixture[str]):
+    code, _ = run_wait(
+        lambda c: [
+            check("Pytest", c, 0, 2, run_id=1),
+            check(bot_name, c, 0, 1, conclusion="success", run_id=2, app_id=app_id),
+        ]
+    )
+    assert code == 0
+    assert "pass: 2 gate checks succeeded\n" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("app_id", "bot_name"), BOTS)
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "neutral", "timed_out", "action_required", "stale"])
+def test_bot_other_conclusion_fails(app_id: int, bot_name: str, conclusion: str):
+    """Planted: every non-success conclusion of each bot other than skipped still blocks."""
+    code, _ = run_wait(
+        lambda c: [
+            check("Pytest", c, 0, 2, run_id=1),
+            check(bot_name, c, 0, 1, conclusion=conclusion, run_id=2, app_id=app_id),
+        ]
+    )
+    assert code == 1
+
+
+@pytest.mark.parametrize(
+    ("name", "app_field"),
+    [
+        ("Pytest", None),
+        ("Pytest", {"id": 15368}),
+        ("CodeRabbit", {"id": 15368}),
+        ("CodeRabbit", {"id": 48477}),
+        ("Sourcery review", {"id": 15368}),
+        ("Sourcery review", {"id": 347564}),
+        ("Pytest", {"id": 347564}),
+        ("CodeRabbit review", {"id": 347564}),
+        ("Pytest", {"id": 48477}),
+        ("Sourcery", {"id": 48477}),
+        ("CodeRabbit", None),
+        ("Sourcery review", None),
+    ],
+    ids=[
+        "other-check-app-null",
+        "other-check-actions-app",
+        "coderabbit-name-wrong-app",
+        "coderabbit-name-sourcery-app",
+        "sourcery-name-wrong-app",
+        "sourcery-name-coderabbit-app",
+        "coderabbit-app-other-name",
+        "coderabbit-app-near-name",
+        "sourcery-app-other-name",
+        "sourcery-app-near-name",
+        "coderabbit-app-null",
+        "sourcery-app-null",
+    ],
+)
+def test_unmatched_skipped_check_fails(name: str, app_field: dict[str, int] | None):
+    """Planted: skip fails for other checks, mismatched app id or name, and explicit null app."""
+    code, _ = run_wait(
+        lambda c: [
+            check("Go Build & Unit Tests", c, 0, 2, run_id=1),
+            {**check(name, c, 0, 1, conclusion="skipped", run_id=2), "app": app_field},
+        ]
+    )
+    assert code == 1
+
+
+@pytest.mark.parametrize(("_app_id", "bot_name"), BOTS)
+def test_bot_name_without_app_key_skipped_fails(_app_id: int, bot_name: str):
+    """Planted: a skipped check with a bot name and missing app field is never a bot."""
+    code, _ = run_wait(
+        lambda c: [
+            check("Go Build & Unit Tests", c, 0, 2, run_id=1),
+            check(bot_name, c, 0, 1, conclusion="skipped", run_id=2),
+        ]
+    )
+    assert code == 1
+
+
+@pytest.mark.parametrize(("app_id", "bot_name"), BOTS)
+@pytest.mark.parametrize(
+    ("queued", "runs"),
+    [(10**6, 1), (100, None)],
+    ids=["queued", "in_progress"],
+)
+def test_pending_bot_check_holds_wait_until_outer_bound_then_fails(
+    app_id: int, bot_name: str, queued: float, runs: float | None
+):
+    """Planted: queued or in-progress bot checks hold the wait until the 120-min outer bound, then fail."""
+    code, minutes = run_wait(
+        lambda c: [
+            check("Pytest", c, 0, 2, run_id=1),
+            check(bot_name, c, queued, runs, conclusion="skipped", run_id=2, app_id=app_id),
+        ]
+    )
+    assert code == 1
+    assert OUTER_MINUTES - 1 <= minutes <= OUTER_MINUTES
+
+
+@pytest.mark.parametrize(("app_id", "bot_name"), BOTS)
+def test_bot_skip_next_to_failed_check_fails(app_id: int, bot_name: str):
+    """Planted: an accepted bot skip never masks another check that failed."""
+    code, _ = run_wait(
+        lambda c: [
+            check(bot_name, c, 0, 1, conclusion="skipped", run_id=1, app_id=app_id),
+            check("Pytest", c, 0, 2, conclusion="failure", run_id=2),
+        ]
+    )
+    assert code == 1
+
+
+def test_bot_skips_alone_hold_the_wait():
+    """Planted: both bots skip before a workflow created its first check; the gate must not pass."""
+
+    def forge(c):
+        bots = [
+            check(name, c, 0, 0, conclusion="skipped", run_id=n, app_id=app_id)
+            for n, (app_id, name) in enumerate(BOTS, start=2)
+        ]
+        return bots if c.elapsed < 300 else [*bots, check("Pytest", c, 5, 2, conclusion="failure")]
+
+    code, minutes = run_wait(forge)
+    assert code == 1
+    assert 7 <= minutes < 8

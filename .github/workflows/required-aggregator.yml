@@ -1,10 +1,12 @@
 # Aggregating status check. It waits for every other check on the commit and fails if
-# one did not succeed. The rule set in .github/rulesets/main.json requires it by name,
+# one did not pass. The rule set in .github/rulesets/main.json requires it by name,
 # next to the checks it also waits for.
 #
-# No check may be skipped (ADR-0027). A job with nothing to check on a pull request runs
-# its draft step and its path filter and passes; it never skips on a job condition.
-# tests/test_required_aggregator.py holds every pull request job to that shape.
+# No workflow job may be skipped (ADR-0027); only a skipped review check run of
+# CodeRabbit or Sourcery matched by app id and name is accepted (ADR-0041). A job with
+# nothing to check on a pull request runs its draft step and its path filter and passes;
+# it never skips on a job condition. tests/test_required_aggregator.py holds every pull
+# request job to that shape.
 
 name: required-aggregator
 on:

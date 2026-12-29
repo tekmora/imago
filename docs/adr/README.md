@@ -49,3 +49,4 @@ Once an ADR reaches status **Accepted**, its text is immutable. If architectural
 | [0037](0037-release-build-in-reusable-workflow-with-provenance.md) | Release Build in Reusable Workflow with SLSA v1 Build Level 3 Provenance | Accepted | 2026-10-19 |
 | [0038](0038-scope-of-the-provisioner-pin-reader.md) | Scope of the Provisioner Pin Reader | Accepted | 2026-11-26 |
 | [0040](0040-release-stays-a-draft-until-its-assets-are-signed.md) | A Release Stays a Draft Until Its Assets Are Signed | Accepted | 2026-12-28 |
+| [0041](0041-required-checks-accept-a-skipped-bot-review.md) | Required Checks Accept a Skipped Bot Review | Accepted | 2026-12-29 |
