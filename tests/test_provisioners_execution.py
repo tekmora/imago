@@ -656,6 +656,7 @@ class TestProvisionersExecution:
         assert mock_runner._kill_process_group(_FakeProcess(bad_pid, events)) is False  # type: ignore[arg-type]
         assert events == ["process.kill"]
 
+    @pytest.mark.skipif(not hasattr(os, "killpg"), reason="POSIX process-group signal requires os.killpg")
     def test_linux_kill_process_group_never_calls_taskkill(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """On Linux taskkill never runs, whether os.killpg signals a group or falls back to process.kill()."""
         events: list[object] = []
