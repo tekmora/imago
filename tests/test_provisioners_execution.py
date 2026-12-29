@@ -558,8 +558,12 @@ class TestProvisionersExecution:
         sandbox = MockSandbox(tmp_path / "sandbox")
         child_pid: int | None = None
         try:
-            with pytest.raises(subprocess.TimeoutExpired):
-                sandbox.run_script(script, timeout=3)
+            # A loaded host can need longer than the first bound to start the child at all.
+            for bound in (3, 20):
+                with pytest.raises(subprocess.TimeoutExpired):
+                    sandbox.run_script(script, timeout=bound)
+                if pid_file.is_file() and pid_file.read_text(encoding="utf-8").strip():
+                    break
             child_pid = int(pid_file.read_text(encoding="utf-8").strip())
             gone = False
             for _ in range(50):

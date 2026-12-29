@@ -241,7 +241,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Agent worktree reuse: `scripts/orchestrate_fanout.py spawn` reported any existing directory as a ready worktree, also a plain folder or a checkout that a timeout had cut short. It now accepts only a registered worktree with every `HEAD` file present, and otherwise stops, names the path and leaves its contents alone.
+- Agent worktree reuse: `scripts/orchestrate_fanout.py spawn` reported any existing directory as a ready worktree, also a plain folder or a checkout that a timeout had cut short. It now accepts only a finished worktree of this repository on the requested branch, and otherwise stops, names the path and leaves its contents alone.
 - Aegis publish step: the check for an existing tag piped `git ls-remote` into `grep -q` under `pipefail`, where an early `grep` exit can turn a match into a failed condition, and a failed `git ls-remote` counted as "no such tag". The step now captures the output first, so a lookup error stops the publication (`.github/workflows/aegis-build.yml`).
 - Raised Go to 1.27.4 for GO-2026-6859 (`net/http`). Renovate groups both `go` directives and the `.needs.yaml` pin in one pull request, with a seven-day minimum release age on all three pins.
 - The pre-commit Markdown linter covers `CHANGELOG.md` again. The duplicate Unreleased subsections are merged, and the released heading carries a dated category C MD024 exception. `tests/test_changelog_lint_exceptions.py` fails once the exception expires (#278), refuses every mention of the linter's directive keyword outside a standalone next-line directive, and requires category A reasons to begin with the interval clause.

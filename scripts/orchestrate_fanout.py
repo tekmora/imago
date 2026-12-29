@@ -60,31 +60,32 @@ def list_worktrees() -> None:
     print(res.stdout.strip())
 
 
-def _is_registered_worktree(target_path: Path) -> bool:
-    if target_path.is_symlink() or not target_path.is_dir():
-        return False
-    resolved_target = target_path.resolve()
-    if resolved_target == REPO_ROOT.resolve():
-        return False
-    res = run_cmd(["git", "worktree", "list", "--porcelain", "-z"])
-    if res.returncode != 0:
-        return False
-    for entry in res.stdout.split("\0"):
-        if entry.startswith("worktree ") and Path(entry.removeprefix("worktree ")).resolve() == resolved_target:
-            return True
-    return False
+def _git_lines(cwd: Path, *args: str) -> list[str]:
+    """Return the output lines of one git call in `cwd`, or no lines when git refuses."""
+    res = run_cmd(["git", "-C", str(cwd), *args])
+    return res.stdout.splitlines() if res.returncode == 0 else []
 
 
-def _has_complete_checkout(target_path: Path) -> bool:
-    res = run_cmd(["git", "-C", str(target_path), "diff-index", "--diff-filter=D", "--name-only", "HEAD", "--"])
-    return res.returncode == 0 and not res.stdout.strip()
+def _validate_existing_worktree(target_path: Path, branch_name: str) -> None:
+    """Refuse an existing path that is not this repository's finished worktree on the asked branch.
 
-
-def _validate_existing_worktree(target_path: Path) -> None:
-    if not _is_registered_worktree(target_path):
-        raise RuntimeError(f"Existing path is not a registered git worktree: {target_path}")
-    if not _has_complete_checkout(target_path):
-        raise RuntimeError(f"Existing worktree has an incomplete checkout (missing HEAD files): {target_path}")
+    The path is judged by what git finds in it. The list of worktrees still names a
+    path whose folder was deleted and replaced, so it is no proof.
+    """
+    query = ["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel", "--git-path", "index"]
+    own = _git_lines(REPO_ROOT, *query)
+    found = _git_lines(target_path, *query) if target_path.is_dir() and not target_path.is_symlink() else []
+    same_repository = len(own) == len(found) == 3 and own[0] == found[0]
+    if not same_repository or Path(found[1]).resolve() != target_path.resolve():
+        raise RuntimeError(f"Existing path is not a git worktree of this repository: {target_path}")
+    # git writes the index last, so a checkout that was cut short has none. Files deleted later do not count.
+    if not Path(found[2]).is_file():
+        raise RuntimeError(f"Existing worktree has an incomplete checkout (no index): {target_path}")
+    current = _git_lines(target_path, "branch", "--show-current")
+    if current != [branch_name]:
+        raise RuntimeError(
+            f"Existing worktree is on {current or 'a detached HEAD'}, not on '{branch_name}': {target_path}"
+        )
 
 
 def spawn_agent_worktree(role: str, branch_name: str) -> Path:
@@ -93,7 +94,7 @@ def spawn_agent_worktree(role: str, branch_name: str) -> Path:
 
     try:
         if target_path.exists() or target_path.is_symlink():
-            _validate_existing_worktree(target_path)
+            _validate_existing_worktree(target_path, branch_name)
             print(f"Worktree for agent '{role}' already exists at {target_path}")
             return target_path
 
