@@ -21,7 +21,7 @@ permissions:
   checks: read # read the check runs of the commit under check
 
 # A newer run for the same ref replaces the waiting one. The wait step keeps the newest
-# run per check name, so a cancelled run of an older event does not fail this one.
+# run per app and check name. A retry replaces only the same app's earlier run.
 concurrency:
   group: required-aggregator-${{ github.ref }}
   cancel-in-progress: true

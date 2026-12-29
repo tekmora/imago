@@ -332,16 +332,6 @@ def test_bot_running_past_its_own_bound_fails(app_id: int, bot_name: str):
     assert gate.GATE_RUN_MINUTES <= minutes < gate.GATE_RUN_MINUTES + 1
 
 
-def test_no_workflow_job_takes_the_name_of_a_review_bot():
-    """The newest run per name decides, so such a job could be hidden by a skipped review."""
-    names = {
-        job.get("name", key)
-        for path in WORKFLOW.parent.glob("*.yml")
-        for key, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items()
-    }
-    assert names.isdisjoint(gate.REVIEW_BOTS.values())
-
-
 def test_bot_skips_alone_hold_the_wait():
     """Planted: both bots skip before a workflow created its first check; the gate must not pass."""
 
@@ -355,3 +345,28 @@ def test_bot_skips_alone_hold_the_wait():
     code, minutes = run_wait(forge)
     assert code == 1
     assert 7 <= minutes < 8
+
+
+@pytest.mark.parametrize(("app_id", "bot_name"), BOTS)
+@pytest.mark.parametrize("conclusion", ["success", "skipped"])
+def test_other_app_failure_survives_newer_bot_result(app_id: int, bot_name: str, conclusion: str):
+    """Two apps can report the same name. The second app cannot replace the first one's result."""
+    code, _ = run_wait(
+        lambda c: [
+            check("Pytest", c, 0, 1, run_id=3),
+            check(bot_name, c, 0, 1, conclusion="failure", run_id=1, app_id=1234),
+            check(bot_name, c, 0, 2, conclusion=conclusion, run_id=2, app_id=app_id),
+        ]
+    )
+    assert code == 1
+
+
+@pytest.mark.parametrize(("app_id", "bot_name"), BOTS)
+def test_successful_retry_by_same_app_replaces_failure(app_id: int, bot_name: str):
+    code, _ = run_wait(
+        lambda c: [
+            check(bot_name, c, 0, 1, conclusion="failure", run_id=1, app_id=app_id),
+            check(bot_name, c, 0, 2, conclusion="success", run_id=2, app_id=app_id),
+        ]
+    )
+    assert code == 0

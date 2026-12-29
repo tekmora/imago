@@ -9,7 +9,7 @@ pull request #182 waited up to 62 minutes for a runner, the job was cancelled af
 every gate check passed later (run 39190971221). This script keeps the action's rules and
 moves the clocks:
 
-- a check counts once a workflow created it; the newest run per name decides, the job that
+- a check counts once a workflow created it; the newest run per app and name decides, the job that
   runs this script is left out, and `--keep` (a Python pattern) names the gate checks;
 - once every gate check has completed, a conclusion other than `success` fails the wait;
   as in the action, no conclusion is judged earlier, because the CodeQL check of code
@@ -63,42 +63,53 @@ def parse_time(value: str) -> datetime.datetime:
     return datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def newest_gate_checks(runs: list[dict], keep: re.Pattern[str], own: str) -> dict[str, dict]:
-    """The newest run per check name among the gate checks, without this job's own check."""
-    newest: dict[str, dict] = {}
+CheckKey = tuple[str, int | None]
+
+
+def check_app_id(run: dict) -> int | None:
+    """Keep unknown app identities separate from identified publishers."""
+    app = run.get("app")
+    value = app.get("id") if isinstance(app, dict) else None
+    return value if type(value) is int else None
+
+
+def newest_gate_checks(runs: list[dict], keep: re.Pattern[str], own: str) -> dict[CheckKey, dict]:
+    """The newest run per app and check name, without this job's own check."""
+    newest: dict[CheckKey, dict] = {}
     for run in runs:
         name = run["name"]
         if name == own or not keep.search(name):
             continue
-        if name not in newest or run["id"] > newest[name]["id"]:
-            newest[name] = run
+        key = (name, check_app_id(run))
+        if key not in newest or run["id"] > newest[key]["id"]:
+            newest[key] = run
     return newest
 
 
 def is_skipped_review(run: dict) -> bool:
     """Whether a completed run is a review that one of `REVIEW_BOTS` skipped."""
-    app_id = (run.get("app") or {}).get("id")
+    app_id = check_app_id(run)
     return run["conclusion"] == "skipped" and app_id in REVIEW_BOTS and run["name"] == REVIEW_BOTS[app_id]
 
 
-def verdict(checks: dict[str, dict], now: datetime.datetime) -> tuple[str, str]:
+def verdict(checks: dict[CheckKey, dict], now: datetime.datetime) -> tuple[str, str]:
     """`pass`, `fail` or `wait` for the gate checks at `now`, with the reason."""
     bound = datetime.timedelta(minutes=GATE_RUN_MINUTES)
     stuck = [
         n
-        for n, r in checks.items()
+        for (n, _), r in checks.items()
         if r["status"] == "in_progress" and r.get("started_at") and now - parse_time(r["started_at"]) > bound
     ]
     if stuck:
         return "fail", f"running longer than {GATE_RUN_MINUTES} min: " + ", ".join(sorted(stuck))
-    open_checks = sorted(n for n, r in checks.items() if r["status"] != "completed")
+    open_checks = sorted(n for (n, _), r in checks.items() if r["status"] != "completed")
     if open_checks:
         return "wait", "waiting for: " + ", ".join(open_checks)
-    skipped = sorted(n for n, r in checks.items() if is_skipped_review(r))
-    judged = {n: r for n, r in checks.items() if n not in skipped}
+    skipped = sorted(n for (n, _), r in checks.items() if is_skipped_review(r))
+    judged = [r for r in checks.values() if not is_skipped_review(r)]
     if not judged:
         return "wait", "no gate check reported yet"
-    failed = sorted(f"{n} ({r['conclusion']})" for n, r in judged.items() if r["conclusion"] != "success")
+    failed = sorted(f"{r['name']} ({r['conclusion']})" for r in judged if r["conclusion"] != "success")
     if failed:
         return "fail", "did not succeed: " + ", ".join(failed)
     note = "; skipped: " + ", ".join(skipped) if skipped else ""
