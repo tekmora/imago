@@ -22,7 +22,8 @@ OVERRIDES_SUFFIX = "-overrides.txt"
 OVERRIDE_FLOORS = {
     "sast": [
         ("GHSA-84m7-p3x7-pcfv", "mcp", (1, 30, 0)),
-        ("GHSA-xcq7-p3pf-p88h", "opentelemetry-api", (1, 45, 1)),
+        ("CVE-2026-126360", "opentelemetry-api", (1, 45, 2)),
+        ("CVE-2026-141598", "wcmatch", (13, 0)),
     ]
 }
 # The last revision published under Apache-2.0; every later one is EUPL-1.2 (ADR-0023).
