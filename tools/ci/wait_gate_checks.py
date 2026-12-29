@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Lusoris
 # SPDX-License-Identifier: EUPL-1.2
-"""Wait for every gate check on a commit and fail unless each one succeeds (ADR-0036).
+"""Wait for every gate check on a commit and fail unless each one succeeds (ADR-0036, ADR-0041).
 
 The required-checks job ran lewagon/wait-on-check-action under a 30-minute job bound. That
 bound counted the time a check sat queued for a runner: on 2026-10-19 five gate checks of
@@ -15,8 +15,9 @@ moves the clocks:
   as in the action, no conclusion is judged earlier, because the CodeQL check of code
   scanning is updated in place while its analyses upload (run 39198928256);
 - a `skipped` review of the two bots in `REVIEW_BOTS`, matched by app id and check name,
-  does not fail the wait and is named in the result (ADR-0041); it never counts as a gate
-  check that ran, so skipped reviews alone keep the wait open;
+  does not fail the wait and is named in the result (ADR-0041);
+- the wait passes only when a check other than those two reviews has succeeded, so reviews
+  that finish before a workflow creates its first check keep the wait open;
 - a check runs at most `GATE_RUN_MINUTES` from its own `started_at`, counted only while
   it is `in_progress`: a queued check run already carries its creation time as
   `started_at`, and the forge moves it to the job start (run 39204073732 failed five gate
@@ -86,10 +87,15 @@ def newest_gate_checks(runs: list[dict], keep: re.Pattern[str], own: str) -> dic
     return newest
 
 
+def is_review(run: dict) -> bool:
+    """Whether a run is the review check of one of `REVIEW_BOTS`, by app id and name."""
+    app_id = check_app_id(run)
+    return app_id in REVIEW_BOTS and run["name"] == REVIEW_BOTS[app_id]
+
+
 def is_skipped_review(run: dict) -> bool:
     """Whether a completed run is a review that one of `REVIEW_BOTS` skipped."""
-    app_id = check_app_id(run)
-    return run["conclusion"] == "skipped" and app_id in REVIEW_BOTS and run["name"] == REVIEW_BOTS[app_id]
+    return run["conclusion"] == "skipped" and is_review(run)
 
 
 def verdict(checks: dict[CheckKey, dict], now: datetime.datetime) -> tuple[str, str]:
@@ -107,11 +113,11 @@ def verdict(checks: dict[CheckKey, dict], now: datetime.datetime) -> tuple[str, 
         return "wait", "waiting for: " + ", ".join(open_checks)
     skipped = sorted(n for (n, _), r in checks.items() if is_skipped_review(r))
     judged = [r for r in checks.values() if not is_skipped_review(r)]
-    if not judged:
-        return "wait", "no gate check reported yet"
     failed = sorted(f"{r['name']} ({r['conclusion']})" for r in judged if r["conclusion"] != "success")
     if failed:
         return "fail", "did not succeed: " + ", ".join(failed)
+    if all(is_review(r) for r in checks.values()):
+        return "wait", "no gate check reported yet"
     note = "; skipped: " + ", ".join(skipped) if skipped else ""
     return "pass", f"{len(judged)} gate checks succeeded{note}"
 

@@ -347,6 +347,29 @@ def test_bot_skips_alone_hold_the_wait():
     assert 7 <= minutes < 8
 
 
+@pytest.mark.parametrize("other_conclusion", ["success", "skipped"])
+@pytest.mark.parametrize(("app_id", "bot_name"), BOTS)
+def test_bot_success_without_a_gate_check_holds_the_wait(app_id: int, bot_name: str, other_conclusion: str):
+    """Planted: a bot succeeds before a workflow created its first check; the gate must not pass."""
+
+    def forge(c):
+        bots = [
+            check(name, c, 0, 0, conclusion="success" if i == app_id else other_conclusion, run_id=n, app_id=i)
+            for n, (i, name) in enumerate(BOTS, start=2)
+        ]
+        return bots if c.elapsed < 300 else [*bots, check("Pytest", c, 5, 2, conclusion="failure")]
+
+    code, minutes = run_wait(forge)
+    assert code == 1
+    assert 7 <= minutes < 8
+
+
+@pytest.mark.parametrize(("app_id", "bot_name"), BOTS)
+def test_failed_bot_review_without_a_gate_check_fails(app_id: int, bot_name: str):
+    code, _ = run_wait(lambda c: [check(bot_name, c, 0, 1, conclusion="failure", run_id=2, app_id=app_id)])
+    assert code == 1
+
+
 @pytest.mark.parametrize(("app_id", "bot_name"), BOTS)
 @pytest.mark.parametrize("conclusion", ["success", "skipped"])
 def test_other_app_failure_survives_newer_bot_result(app_id: int, bot_name: str, conclusion: str):
@@ -367,6 +390,7 @@ def test_successful_retry_by_same_app_replaces_failure(app_id: int, bot_name: st
         lambda c: [
             check(bot_name, c, 0, 1, conclusion="failure", run_id=1, app_id=app_id),
             check(bot_name, c, 0, 2, conclusion="success", run_id=2, app_id=app_id),
+            check("Pytest", c, 0, 2, run_id=3),
         ]
     )
     assert code == 0

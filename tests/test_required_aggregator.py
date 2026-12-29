@@ -1,8 +1,8 @@
 # Copyright 2026 Lusoris
 """Verification of the pull request job shape the required-checks aggregator relies on (ADR-0027).
 
-`.github/workflows/required-aggregator.yml` accepts no skipped check. That holds only
-while no job a pull request starts can be skipped: every such job begins with the draft
+`.github/workflows/required-aggregator.yml` accepts no skipped check of a workflow job (a skipped
+review of two bots is accepted, ADR-0041). That holds only while no job a pull request starts can be skipped: every such job begins with the draft
 step, carries no job condition and needs no other job, and its workflow restarts on
 `ready_for_review`. A job with nothing to check passes through its path filter instead
 of skipping (tests/test_path_filters.py). These tests hold every pull request job to that
@@ -23,7 +23,7 @@ WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 AGGREGATOR = WORKFLOWS / "required-aggregator.yml"
 RULESET = REPO_ROOT / ".github" / "rulesets" / "main.json"
 VERSION = re.compile(r"\d+\.\d+")
-WAIT_STEP = "Wait for every other check; each must succeed"
+WAIT_STEP = "Wait for every other check"
 WAIT_SCRIPT = "tools/ci/wait_gate_checks.py"
 READY = "ready_for_review"
 
