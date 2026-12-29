@@ -5,7 +5,7 @@ tools/ci/wait_gate_checks.py polls the check runs of a commit. The tests feed it
 simulated forge and a simulated clock: a gate check that sits queued for 40 minutes and
 then succeeds must pass, a gate check that never starts must fail at the 120-minute outer
 bound, and a check that runs past its own 30-minute bound or ends in any conclusion other
-than success must fail.
+than success must fail, except a skipped review of the two review bots (ADR-0041).
 """
 
 from __future__ import annotations
@@ -323,6 +323,23 @@ def test_bot_skip_next_to_failed_check_fails(app_id: int, bot_name: str):
         ]
     )
     assert code == 1
+
+
+@pytest.mark.parametrize(("app_id", "bot_name"), BOTS)
+def test_bot_running_past_its_own_bound_fails(app_id: int, bot_name: str):
+    code, minutes = run_wait(lambda c: [check("Pytest", c, 0, 2), check(bot_name, c, 0, None, app_id=app_id)])
+    assert code == 1
+    assert gate.GATE_RUN_MINUTES <= minutes < gate.GATE_RUN_MINUTES + 1
+
+
+def test_no_workflow_job_takes_the_name_of_a_review_bot():
+    """The newest run per name decides, so such a job could be hidden by a skipped review."""
+    names = {
+        job.get("name", key)
+        for path in WORKFLOW.parent.glob("*.yml")
+        for key, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items()
+    }
+    assert names.isdisjoint(gate.REVIEW_BOTS.values())
 
 
 def test_bot_skips_alone_hold_the_wait():
