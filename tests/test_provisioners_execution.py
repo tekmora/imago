@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.harness import mock_runner
 from tests.harness.live import skip_or_fail
 from tests.harness.mock_runner import GIT_BASH, MockSandbox
 from tests.test_version_pins_consumed import manifest_pin_values
@@ -86,6 +87,15 @@ def nvidia_ctk_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("PATH", str(bin_dir), prepend=os.pathsep)
     monkeypatch.setenv("MOCK_CTK_HOST_WRITE", marker.as_posix())
     return marker
+
+
+class _FakeProcess:
+    def __init__(self, pid: object, events: list[object]) -> None:
+        self.pid = pid
+        self._events = events
+
+    def kill(self) -> None:
+        self._events.append("process.kill")
 
 
 class TestProvisionersExecution:
@@ -578,6 +588,91 @@ class TestProvisionersExecution:
             if child_pid is not None and child_pid > 1:
                 with contextlib.suppress(ProcessLookupError):
                     os.kill(child_pid, signal.SIGKILL)
+
+    def test_win32_kill_process_group_runs_taskkill_before_process_kill(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """On Windows taskkill /T /F /PID runs with captured output and a 10s bound before process.kill()."""
+        events: list[object] = []
+
+        def record_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            events.append(("run", cmd, kwargs))
+            return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+        monkeypatch.setattr(mock_runner.sys, "platform", "win32")
+        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
+        monkeypatch.setattr(mock_runner.subprocess, "run", record_run)
+
+        assert mock_runner._kill_process_group(_FakeProcess(4321, events)) is False  # type: ignore[arg-type]
+        assert events == [
+            (
+                "run",
+                ["taskkill", "/T", "/F", "/PID", "4321"],
+                {"capture_output": True, "check": False, "timeout": 10},
+            ),
+            "process.kill",
+        ]
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            pytest.param(FileNotFoundError("taskkill missing"), id="missing"),
+            pytest.param(subprocess.TimeoutExpired(cmd=["taskkill"], timeout=10), id="timeout"),
+        ],
+    )
+    def test_win32_kill_process_group_kills_process_when_taskkill_errors(
+        self, monkeypatch: pytest.MonkeyPatch, failure: BaseException
+    ) -> None:
+        """Missing or timed-out taskkill on Windows is suppressed and still ends in process.kill()."""
+        events: list[object] = []
+
+        def failing_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            events.append(("run", cmd))
+            raise failure
+
+        monkeypatch.setattr(mock_runner.sys, "platform", "win32")
+        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
+        monkeypatch.setattr(mock_runner.subprocess, "run", failing_run)
+
+        assert mock_runner._kill_process_group(_FakeProcess(4321, events)) is False  # type: ignore[arg-type]
+        assert events == [("run", ["taskkill", "/T", "/F", "/PID", "4321"]), "process.kill"]
+
+    @pytest.mark.parametrize(
+        "bad_pid",
+        [
+            pytest.param(1, id="pid-1"),
+            pytest.param(0, id="pid-0"),
+            pytest.param(-1, id="pid-neg1"),
+            pytest.param(True, id="bool-true"),
+        ],
+    )
+    def test_win32_kill_process_group_refuses_unsafe_pids(
+        self, monkeypatch: pytest.MonkeyPatch, bad_pid: object
+    ) -> None:
+        """PIDs 1, 0 and -1 (and booleans) on Windows never reach taskkill and still call process.kill()."""
+        events: list[object] = []
+        monkeypatch.setattr(mock_runner.sys, "platform", "win32")
+        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
+        monkeypatch.setattr(mock_runner.subprocess, "run", lambda *a, **kw: events.append(("run", a, kw)))
+
+        assert mock_runner._kill_process_group(_FakeProcess(bad_pid, events)) is False  # type: ignore[arg-type]
+        assert events == ["process.kill"]
+
+    def test_linux_kill_process_group_never_calls_taskkill(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """On Linux taskkill never runs, whether os.killpg signals a group or falls back to process.kill()."""
+        events: list[object] = []
+        monkeypatch.setattr(mock_runner.sys, "platform", "linux")
+        monkeypatch.setattr(mock_runner.subprocess, "run", lambda *a, **kw: events.append(("run", a, kw)))
+        monkeypatch.setattr(mock_runner.os, "getpgrp", lambda: 9999, raising=False)
+        monkeypatch.setattr(
+            mock_runner.os, "killpg", lambda pgid, sig: events.append(("killpg", pgid, sig)), raising=False
+        )
+
+        assert mock_runner._kill_process_group(_FakeProcess(4321, events)) is True  # type: ignore[arg-type]
+        assert events == [("killpg", 4321, signal.SIGKILL)]
+
+        events.clear()
+        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
+        assert mock_runner._kill_process_group(_FakeProcess(4321, events)) is False  # type: ignore[arg-type]
+        assert events == ["process.kill"]
 
     def test_netboot_without_a_kernel_stops_before_dracut(self, tmp_path: Path, require_bash) -> None:
         sandbox = MockSandbox(tmp_path)

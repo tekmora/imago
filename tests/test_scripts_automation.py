@@ -290,7 +290,7 @@ class TestOrchestrateFanout:
             orchestrate.spawn_agent_worktree("infra", "feat/test")
 
     def test_spawn_worktree_accepts_relative_links(self, tmp_path: Path, monkeypatch):
-        repo, worktrees = self._init_git_repo(tmp_path, monkeypatch)
+        repo, _ = self._init_git_repo(tmp_path, monkeypatch)
         subprocess.run(["git", "config", "worktree.useRelativePaths", "true"], cwd=repo, check=True, timeout=30)
         created = orchestrate.spawn_agent_worktree("infra", "feat/test")
         assert orchestrate.spawn_agent_worktree("infra", "feat/test") == created

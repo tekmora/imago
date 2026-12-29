@@ -573,8 +573,19 @@ class ExecutionResult:
         return [c for c in self.commands_log if c.startswith(cmd_name + " ") or c == cmd_name]
 
 
+def _end_windows_tree(pid: int) -> None:
+    """End the process tree under pid with taskkill; a missing or slow taskkill is left to the caller's kill."""
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 1:
+        return
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, check=False, timeout=10)
+
+
 def _kill_process_group(process: subprocess.Popen[str]) -> bool:
-    """Signal the process group on POSIX when pgid > 1, or kill the process directly."""
+    """Signal the process group on POSIX when pgid > 1, or kill the process directly.
+
+    Windows has no process groups to signal, so taskkill ends the children first, while their parent still lives.
+    """
     pgid = process.pid
     if (
         hasattr(os, "killpg")
@@ -586,6 +597,8 @@ def _kill_process_group(process: subprocess.Popen[str]) -> bool:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(pgid, signal.SIGKILL)
         return True
+    if sys.platform == "win32":
+        _end_windows_tree(process.pid)
     with contextlib.suppress(OSError):
         process.kill()
     return False
