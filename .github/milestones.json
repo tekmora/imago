@@ -27,6 +27,12 @@
       "description": "Pinned producer contracts with the connected Aegis-OS stack: the aegis.p01.product-input.v1 build request and the imago.nucleus.kernel-artifact.v1 kernel artifact manifest, verified by digest and provenance before consumption. Tracks planning milestones ms-aegis and ms-nucleus."
     },
     {
+      "title": "0.5.0 — Base, Flavor and Fleet Expansion",
+      "state": "open",
+      "due_on": null,
+      "description": "Additional distribution bases, architectures, image flavors and boot paths planned in ADR-0009, ADR-0010, ADR-0016, ADR-0017 and ADR-0018, one-command download of split release assets, and automated delivery to and from Aegis-OS and nucleus."
+    },
+    {
       "title": "Backlog — Roadmap after the first release",
       "state": "open",
       "due_on": null,

@@ -75,6 +75,62 @@ def test_prerelease_and_no_clobber() -> None:
     assert '[[ "${tag}" != aegis-* ]]' in run_text
 
 
+def run_publish_step(tmp_path: pathlib.Path, ls_remote: str) -> tuple[subprocess.CompletedProcess[str], bool]:
+    """Run the publish step with stub git and gh; report whether a release was created."""
+    steps = load_workflow()["jobs"]["build"]["steps"]
+    script = next(step["run"] for step in steps if step.get("name") == "Publish Pre-Release")
+    request = tmp_path / "aegis" / "build" / "product-input.json"
+    request.parent.mkdir(parents=True)
+    request.write_text('{"correlation-id": "test-1"}', encoding="utf-8")
+    created = tmp_path / "created"
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    bodies = {
+        "git": ls_remote,
+        # `gh release view` finds no release; `gh release create` leaves a marker.
+        "gh": f'[ "$2" = create ] || exit 1\n: > "{created}"',
+    }
+    for name, body in bodies.items():
+        stub = stubs / name
+        stub.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        stub.chmod(0o755)
+    env = {
+        "PATH": f"{stubs}:/usr/bin:/bin",
+        "GITHUB_WORKSPACE": str(tmp_path),
+        "GITHUB_REPOSITORY": "example/imago",
+        "GITHUB_SHA": "0" * 40,
+    }
+    result = subprocess.run(
+        ["bash", "-c", script],
+        check=False,
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=GIT_TIMEOUT_SECONDS,
+    )
+    return result, created.exists()
+
+
+def test_publish_creates_release_when_tag_is_absent(tmp_path: pathlib.Path) -> None:
+    """A successful lookup without a tag publishes."""
+    result, created = run_publish_step(tmp_path, "exit 0")
+    assert result.returncode == 0, result.stderr
+    assert created
+
+
+@pytest.mark.parametrize(
+    "ls_remote",
+    ["exit 128", 'echo "0000 refs/tags/aegis-test-1"'],
+    ids=["lookup fails", "tag exists"],
+)
+def test_publish_stops_without_a_proven_free_tag(tmp_path: pathlib.Path, ls_remote: str) -> None:
+    """A failed remote lookup is not read as "no such tag", and an existing tag stops the step."""
+    result, created = run_publish_step(tmp_path, ls_remote)
+    assert result.returncode != 0
+    assert not created
+
+
 def test_kvm_step_fails_closed() -> None:
     """Verify KVM access check fails with exit 1 and never skips or continues on error."""
     data = load_workflow()

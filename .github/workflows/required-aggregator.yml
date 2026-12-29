@@ -52,7 +52,7 @@ jobs:
           REF: ${{ github.event.pull_request.head.sha || github.sha }}
           # Waits for every check except the jobs of workflows no push or pull request
           # starts (ADR-0035). A manual release-matrix run on main reports its build
-          # jobs on main's head, takes up to 240 min and outlasted this job's bound.
+          # jobs on main's head, takes up to 214 min and outlasted this job's bound.
           # tests/test_required_aggregator.py derives the excluded names from the workflows.
           KEEP_CHECKS: '^(?!(?:release / )?(?:Build Image \(|Sign the Release Checksums$)|Build, Boot, and Release Aegis OS Image$|Verify and Pin Kernel Release from nucleus$)'
         # Queue time never counts: each check runs at most 30 min from its own start,

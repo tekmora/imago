@@ -25,7 +25,7 @@ jobs:
   lint-packer:
     name: Packer Format & Validate
     runs-on: ubuntu-26.04
-    timeout-minutes: 2  # p95 0.77 min x2, 20 successful runs, measured 2026-12-28
+    timeout-minutes: 5  # floor; p95 0.77 min x2 is below it (20 successful runs, measured 2026-12-28)
     steps:
       - name: Stop on a draft pull request
         if: github.event.pull_request.draft == true
@@ -71,7 +71,7 @@ jobs:
   lint-shell:
     name: ShellCheck & Shfmt Provisioners
     runs-on: ubuntu-26.04
-    timeout-minutes: 1  # p95 0.22 min x2, 20 successful runs, measured 2026-12-28
+    timeout-minutes: 5  # floor; p95 0.22 min x2 is below it (20 successful runs, measured 2026-12-28)
     steps:
       - name: Stop on a draft pull request
         if: github.event.pull_request.draft == true
@@ -113,7 +113,7 @@ jobs:
   lint-workflows:
     name: Actionlint & Yamllint
     runs-on: ubuntu-26.04
-    timeout-minutes: 2  # p95 0.57 min x2, 20 successful runs, measured 2026-12-28
+    timeout-minutes: 5  # floor; p95 0.57 min x2 is below it (20 successful runs, measured 2026-12-28)
     steps:
       - name: Stop on a draft pull request
         if: github.event.pull_request.draft == true
@@ -169,7 +169,7 @@ jobs:
   lint-spelling:
     name: Codespell
     runs-on: ubuntu-26.04
-    timeout-minutes: 1  # p95 0.18 min x2, 20 successful runs, measured 2026-12-28
+    timeout-minutes: 5  # floor; p95 0.18 min x2 is below it (20 successful runs, measured 2026-12-28)
     steps:
       - name: Stop on a draft pull request
         if: github.event.pull_request.draft == true
@@ -239,7 +239,7 @@ jobs:
   test-go:
     name: Go Build & Unit Tests
     runs-on: ubuntu-26.04
-    timeout-minutes: 2  # p95 0.95 min x2, 20 successful runs, measured 2026-12-28
+    timeout-minutes: 5  # floor; p95 0.95 min x2 is below it (20 successful runs, measured 2026-12-28)
     steps:
       - name: Stop on a draft pull request
         if: github.event.pull_request.draft == true
@@ -379,7 +379,7 @@ jobs:
   docs-strict:
     name: Strict MkDocs Build
     runs-on: ubuntu-26.04
-    timeout-minutes: 1  # p95 0.30 min x2, 20 successful runs, measured 2026-12-28
+    timeout-minutes: 5  # floor; p95 0.30 min x2 is below it (20 successful runs, measured 2026-12-28)
     steps:
       - name: Stop on a draft pull request
         if: github.event.pull_request.draft == true
@@ -420,7 +420,7 @@ jobs:
   gitleaks:
     name: Secret & Privacy Leak Scan
     runs-on: ubuntu-26.04
-    timeout-minutes: 1  # p95 0.18 min x2, 20 successful runs, measured 2026-12-28
+    timeout-minutes: 5  # floor; p95 0.18 min x2 is below it (20 successful runs, measured 2026-12-28)
     steps:
       - name: Stop on a draft pull request
         if: github.event.pull_request.draft == true
