@@ -223,7 +223,7 @@ def test_succeeded_bot_review_passes(app_id: int, bot_name: str, capsys: pytest.
         ]
     )
     assert code == 0
-    assert "pass: 2 gate checks succeeded\n" in capsys.readouterr().out
+    assert "pass: 1 gate checks succeeded\n" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("app_id", "bot_name"), BOTS)
@@ -254,6 +254,8 @@ def test_bot_other_conclusion_fails(app_id: int, bot_name: str, conclusion: str)
         ("Sourcery", {"id": 48477}),
         ("CodeRabbit", None),
         ("Sourcery review", None),
+        ("CodeRabbit", {"id": "347564"}),
+        ("Sourcery review", {"id": 48477.0}),
     ],
     ids=[
         "other-check-app-null",
@@ -268,9 +270,11 @@ def test_bot_other_conclusion_fails(app_id: int, bot_name: str, conclusion: str)
         "sourcery-app-near-name",
         "coderabbit-app-null",
         "sourcery-app-null",
+        "coderabbit-app-id-text",
+        "sourcery-app-id-float",
     ],
 )
-def test_unmatched_skipped_check_fails(name: str, app_field: dict[str, int] | None):
+def test_unmatched_skipped_check_fails(name: str, app_field: dict[str, object] | None):
     """Planted: skip fails for other checks, mismatched app id or name, and explicit null app."""
     code, _ = run_wait(
         lambda c: [

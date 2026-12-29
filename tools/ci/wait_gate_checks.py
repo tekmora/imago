@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Lusoris
 # SPDX-License-Identifier: EUPL-1.2
-"""Wait for every gate check on a commit and fail unless each one succeeds (ADR-0036, ADR-0041).
+"""Wait for every gate check on a commit and fail unless each one succeeds or is a skipped bot review (ADR-0036, ADR-0041).
 
 The required-checks job ran lewagon/wait-on-check-action under a 30-minute job bound. That
 bound counted the time a check sat queued for a runner: on 2026-10-19 five gate checks of
@@ -116,10 +116,11 @@ def verdict(checks: dict[CheckKey, dict], now: datetime.datetime) -> tuple[str, 
     failed = sorted(f"{r['name']} ({r['conclusion']})" for r in judged if r["conclusion"] != "success")
     if failed:
         return "fail", "did not succeed: " + ", ".join(failed)
-    if all(is_review(r) for r in checks.values()):
+    gates = sum(not is_review(r) for r in checks.values())
+    if not gates:
         return "wait", "no gate check reported yet"
     note = "; skipped: " + ", ".join(skipped) if skipped else ""
-    return "pass", f"{len(judged)} gate checks succeeded{note}"
+    return "pass", f"{gates} gate checks succeeded{note}"
 
 
 def https_opener() -> urllib.request.OpenerDirector:
