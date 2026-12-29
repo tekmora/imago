@@ -28,7 +28,7 @@ All modern and bleeding flavors generate native Container Device Interface (CDI)
 
 - **Microarchitectures**: Ada Lovelace (`sm_89`) and Hopper (`sm_90`).
 - **Target GPUs**: RTX 4080/4090, RTX 6000 Ada, L40, L40S, H100 PCIe.
-- **Driver & CUDA**: NVIDIA 615 branch (`615`) with CUDA 13.4.
+- **Driver & CUDA**: NVIDIA 620 branch (`620`) with CUDA 13.5.
 - **Container Device Interface**: Native CDI specifications generated at `/etc/cdi/nvidia.yaml`.
 - **Features**: Ada FP8 Tensor Cores, modern Transformer Engine support, optical flow acceleration.
 
@@ -38,7 +38,7 @@ All modern and bleeding flavors generate native Container Device Interface (CDI)
 
 - **Microarchitectures**: Blackwell (`sm_100`, `sm_120`).
 - **Target GPUs**: GeForce RTX 5080/5090, B100, B200, GB200 NVL.
-- **Driver & CUDA**: NVIDIA 615 branch (`615`) with CUDA 13.4.
+- **Driver & CUDA**: NVIDIA 620 branch (`620`) with CUDA 13.5.
 - **Features**: Blackwell 2nd-gen Transformer Engine, native NVLink-C2C, micro-scaling formats (MXFP4/MXFP6/MXFP8), cutting-edge kernel support on Ubuntu 26.04.
 
 ---
@@ -47,8 +47,8 @@ All modern and bleeding flavors generate native Container Device Interface (CDI)
 
 - **Microarchitectures**: Hopper (`sm_90`) and Blackwell (`sm_100`).
 - **Target GPUs**: H100, H200, B100, B200, GB200 Superchip clusters.
-- **Open Kernel Modules**: Installs the Ubuntu server open kernel modules (`nvidia-headless-615-server-open`, `nvidia-utils-615-server`).
-- **Fabric Manager**: Pre-configures and automatically enables `nvidia-fabricmanager-615` for full-mesh NVLink and NVSwitch multi-GPU scaling.
+- **Open Kernel Modules**: Installs the Ubuntu server open kernel modules (`nvidia-headless-620-server-open`, `nvidia-utils-620-server`).
+- **Fabric Manager**: Pre-configures and automatically enables `nvidia-fabricmanager-620` for full-mesh NVLink and NVSwitch multi-GPU scaling.
 - **GPUDirect Storage (GDS)**: Pre-configured with RDMA, NVMe-oF, and peer-to-peer DMA hooks.
 
 ---
@@ -61,11 +61,11 @@ Every branch and CUDA label comes from `drivers.nvidia` in `versions.json`; the 
 | :--- | :--- | :--- | :--- |
 | legacy | `legacy_driver` (580) | `nvidia-headless-580`, `nvidia-utils-580` | `cuda_legacy` (13.0) |
 | mainstream | `mainstream_driver` (595) | `nvidia-headless-595`, `nvidia-utils-595` | `cuda_mainstream` (13.2) |
-| modern | `modern_driver` (615) | `nvidia-headless-615-open`, `nvidia-utils-615` | `cuda_modern` (13.4) |
-| bleeding | `bleeding_driver` (615) | `nvidia-headless-615-open`, `nvidia-utils-615` | `cuda_bleeding` (13.4) |
-| datacenter | `datacenter_driver` (615) | `nvidia-headless-615-server-open`, `nvidia-utils-615-server`, `nvidia-fabricmanager-615` | none |
+| modern | `modern_driver` (620) | `nvidia-headless-620-open`, `nvidia-utils-620` | `cuda_modern` (13.5) |
+| bleeding | `bleeding_driver` (620) | `nvidia-headless-620-open`, `nvidia-utils-620` | `cuda_bleeding` (13.5) |
+| datacenter | `datacenter_driver` (620) | `nvidia-headless-620-server-open`, `nvidia-utils-620-server`, `nvidia-fabricmanager-620` | none |
 
-Modern and bleeding share the 615 branch: the archive carries 610 only as transitional packages that install 615.
+Modern and bleeding share the 620 branch: the archive carries 610 only as transitional packages that install 620.
 
 `tools/ci/upstream_sources.py check` runs before the Packer build in `release-matrix.yml`. For each tier it reads the Ubuntu 26.04 `Packages` index and fails when a package is absent or transitional (section `oldlibs`, or a single dependency on the same package at another branch). It also fails when the CUDA label has no `cuda-compat-<major>-<minor>` package in NVIDIA's ubuntu2404 repository, or when that package depends on a different driver branch:
 

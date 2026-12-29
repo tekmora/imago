@@ -71,7 +71,7 @@ Modern cloud infrastructure and sovereign AI datacenters present divergent requi
 | Primary Hardware: NVIDIA Ampere / Hopper    | Primary Hardware: NVIDIA Hopper / Blackwell|
 | GPUs: A100 (40/80GB), L40S, H100 SXM5       | GPUs: H200 (141GB HBM3e), B200 (192GB HBM3e)|
 | Host CPUs: AMD EPYC 7003/9004, Intel Xeon 4th| Host CPUs: Grace CPU, Emerald/Granite Rapids|
-| Driver Baseline: NVIDIA 595 Branch (LTSB)   | Driver Baseline: NVIDIA 615 server open + Fabric |
+| Driver Baseline: NVIDIA 595 Branch (LTSB)   | Driver Baseline: NVIDIA 620 server open + Fabric |
 | Networking: Mellanox HDR (200Gb/s) InfiniBand| Networking: Mellanox NDR (400G) / XDR (800G)|
 | Topologies: Standalone PCIe, Standard CNI   | Topologies: NVLink 5 (1.8TB/s), Rail-Optim|
 +---------------------------------------------+-------------------------------------------+
@@ -91,8 +91,8 @@ Modern cloud infrastructure and sovereign AI datacenters present divergent requi
 
 - **Design Objective**: Extreme-scale foundation model training, multi-node vLLM FP4/FP8 inference, and multi-GPU tensor-parallel workloads.
 - **Software Stack**:
-  - NVIDIA 615 Open Kernel Modules driver branch.
-  - CUDA 13.4 bleeding-edge runtime libraries.
+  - NVIDIA 620 Open Kernel Modules driver branch.
+  - CUDA 13.5 bleeding-edge runtime libraries.
   - NVIDIA Fabric Manager service enabled for cross-GPU NVLink bridging.
   - Unified Memory (`nvidia-uvm`) with NUMA node striping.
 - **Primary Flavors**: `base-nvidia-bleeding`, `base-nvidia-datacenter`, `docker-nvidia-bleeding`, `k8s-node-nvidia-bleeding`, `ai-infer-nvidia-bleeding`.

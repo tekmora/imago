@@ -241,6 +241,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- NVIDIA modern, bleeding and datacenter flavors: Ubuntu 26.04 now installs driver 620 through transitional 615 packages, so the source check stopped every image build. `versions.json` pins driver 620 for the three tiers and CUDA 13.5 for modern and bleeding (#287).
 - A successful review can no longer hide a failed check from another app with the same check name.
 - A successful bot review can no longer pass `required-checks` before any other check exists.
 - `required-checks` failed when CodeRabbit (`CodeRabbit`, app id `347564`) or Sourcery (`Sourcery review`, app id `48477`) completed a check run as `skipped`, blocking 18 of 19 open pull requests when a review did not run. `tools/ci/wait_gate_checks.py` now accepts `skipped` only when both `app.id` and `name` match one of those two bots, names any accepted skip in the pass reason, and still requires `success` for every other check and fails on every other non-success bot conclusion (ADR-0041); `tests/test_wait_gate_checks.py` covers both bots, mismatched app ids or names, missing or null `app`, pending bot runs and a bot skip beside a failed check.

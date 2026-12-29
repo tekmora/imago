@@ -38,13 +38,13 @@
     "nvidia": {
       "legacy_driver": "580",
       "mainstream_driver": "595",
-      "modern_driver": "615",
-      "bleeding_driver": "615",
-      "datacenter_driver": "615",
+      "modern_driver": "620",
+      "bleeding_driver": "620",
+      "datacenter_driver": "620",
       "cuda_legacy": "13.0",
       "cuda_mainstream": "13.2",
-      "cuda_modern": "13.4",
-      "cuda_bleeding": "13.4",
+      "cuda_modern": "13.5",
+      "cuda_bleeding": "13.5",
       "container_toolkit": "1.20.1",
       "k8s_plugin": "nvcr.io/nvidia/k8s-device-plugin:v0.20.0"
     }

@@ -49,7 +49,7 @@ flowchart TD
 
     subgraph Tiers["3. The 4D Production Matrix (44 Flavors across 7 Tiers)"]
         direction TB
-        T1["Tier 1: Minimal Base OS<br/><small>Generic · Intel · AMD · NVIDIA 580/595/615/Open (8)</small>"]:::tiers
+        T1["Tier 1: Minimal Base OS<br/><small>Generic · Intel · AMD · NVIDIA 580/595/620/Open (8)</small>"]:::tiers
         T2["Tier 2: Container Hosts<br/><small>Docker CE · Podman Quadlet · GPU Passthrough (7)</small>"]:::tiers
         T3["Tier 3: Enterprise K8s Nodes<br/><small>containerd 2.3.5 · Cilium / Calico / Flannel · kube-vip (9)</small>"]:::tiers
         T4["Tier 4: K3s Edge Fleet<br/><small>Agent Flavors · Server Master · GPU Passthrough (5)</small>"]:::tiers

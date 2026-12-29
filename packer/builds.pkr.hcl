@@ -144,7 +144,7 @@ build {
   }
 }
 
-# 6. Base NVIDIA Modern: NVIDIA 615 for Ada Lovelace and Hopper
+# 6. Base NVIDIA Modern: NVIDIA 620 for Ada Lovelace and Hopper
 build {
   name    = "base-nvidia-modern"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]
@@ -170,7 +170,7 @@ build {
   }
 }
 
-# 7. Base NVIDIA Bleeding: NVIDIA 615 / CUDA 13.4 for Blackwell RTX 5090 & B200
+# 7. Base NVIDIA Bleeding: NVIDIA 620 / CUDA 13.5 for Blackwell RTX 5090 & B200
 build {
   name    = "base-nvidia-bleeding"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]
@@ -196,7 +196,7 @@ build {
   }
 }
 
-# 7. Base NVIDIA Datacenter: NVIDIA 615 Open Kernel Modules + Fabric Manager
+# 7. Base NVIDIA Datacenter: NVIDIA 620 Open Kernel Modules + Fabric Manager
 build {
   name    = "base-nvidia-datacenter"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]
@@ -330,7 +330,7 @@ build {
   }
 }
 
-# 12. Docker NVIDIA Modern: Docker CE + NVIDIA 615 / CUDA 13.4
+# 12. Docker NVIDIA Modern: Docker CE + NVIDIA 620 / CUDA 13.5
 build {
   name    = "docker-nvidia-modern"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]
@@ -357,7 +357,7 @@ build {
   }
 }
 
-# 13. Docker NVIDIA Bleeding: Docker CE + NVIDIA 615 / CUDA 13.4
+# 13. Docker NVIDIA Bleeding: Docker CE + NVIDIA 620 / CUDA 13.5
 build {
   name    = "docker-nvidia-bleeding"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]
@@ -609,7 +609,7 @@ build {
   }
 }
 
-# 21. K8s Node NVIDIA Modern: NVIDIA 615 / CUDA 13.4 + Device Plugin v0.20
+# 21. K8s Node NVIDIA Modern: NVIDIA 620 / CUDA 13.5 + Device Plugin v0.20
 build {
   name    = "k8s-node-nvidia-modern"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]
@@ -638,7 +638,7 @@ build {
   }
 }
 
-# 22. K8s Node NVIDIA Bleeding: NVIDIA 615 / CUDA 13.4 + Device Plugin v0.20
+# 22. K8s Node NVIDIA Bleeding: NVIDIA 620 / CUDA 13.5 + Device Plugin v0.20
 build {
   name    = "k8s-node-nvidia-bleeding"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]
@@ -783,7 +783,7 @@ build {
   }
 }
 
-# 26. AI Infer NVIDIA Modern: NVIDIA 615 / CUDA 13.4 + Ada Lovelace / Hopper + THP
+# 26. AI Infer NVIDIA Modern: NVIDIA 620 / CUDA 13.5 + Ada Lovelace / Hopper + THP
 build {
   name    = "ai-infer-nvidia-modern"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]
@@ -813,7 +813,7 @@ build {
   }
 }
 
-# 27. AI Infer NVIDIA Bleeding: NVIDIA 615 / CUDA 13.4 + Blackwell RTX 5090 / B200 + THP
+# 27. AI Infer NVIDIA Bleeding: NVIDIA 620 / CUDA 13.5 + Blackwell RTX 5090 / B200 + THP
 build {
   name    = "ai-infer-nvidia-bleeding"
   sources = ["source.qemu.image", "source.proxmox-clone.template"]
