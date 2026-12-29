@@ -17,7 +17,7 @@ moves the clocks:
 - a `skipped` review of the two bots in `REVIEW_BOTS`, matched by app id and check name,
   does not fail the wait and is named in the result (ADR-0041);
 - the wait passes only when a check other than those two reviews has succeeded, so reviews
-  that finish before a workflow creates its first check keep the wait open;
+  that finish before any other check exists keep the wait open;
 - a check runs at most `GATE_RUN_MINUTES` from its own `started_at`, counted only while
   it is `in_progress`: a queued check run already carries its creation time as
   `started_at`, and the forge moves it to the job start (run 39204073732 failed five gate

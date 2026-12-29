@@ -354,7 +354,7 @@ def test_bot_skips_alone_hold_the_wait():
 @pytest.mark.parametrize("other_conclusion", ["success", "skipped"])
 @pytest.mark.parametrize(("app_id", "bot_name"), BOTS)
 def test_bot_success_without_a_gate_check_holds_the_wait(app_id: int, bot_name: str, other_conclusion: str):
-    """Planted: a bot succeeds before a workflow created its first check; the gate must not pass."""
+    """Planted: a bot succeeds before any other check exists; the gate must not pass."""
 
     def forge(c):
         bots = [
@@ -370,7 +370,20 @@ def test_bot_success_without_a_gate_check_holds_the_wait(app_id: int, bot_name: 
 
 @pytest.mark.parametrize(("app_id", "bot_name"), BOTS)
 def test_failed_bot_review_without_a_gate_check_fails(app_id: int, bot_name: str):
-    code, _ = run_wait(lambda c: [check(bot_name, c, 0, 1, conclusion="failure", run_id=2, app_id=app_id)])
+    """The failure ends the wait at once instead of holding it to the outer bound."""
+    code, minutes = run_wait(lambda c: [check(bot_name, c, 0, 1, conclusion="failure", run_id=2, app_id=app_id)])
+    assert code == 1
+    assert minutes < 2
+
+
+def test_other_app_success_never_hides_a_failure_outside_the_review_bots():
+    """Planted: two apps that are no review bots report the same name; the failed one still blocks."""
+    code, _ = run_wait(
+        lambda c: [
+            check("Scan", c, 0, 1, conclusion="failure", run_id=1, app_id=1234),
+            check("Scan", c, 0, 2, conclusion="success", run_id=2, app_id=5678),
+        ]
+    )
     assert code == 1
 
 

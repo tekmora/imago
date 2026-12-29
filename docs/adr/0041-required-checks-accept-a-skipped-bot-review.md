@@ -26,7 +26,7 @@ Both bots can complete their check run with conclusion `skipped` when they do no
 - **Positive**: pull requests that CodeRabbit or Sourcery skips can pass `required-checks` once every repository gate check succeeds, while binding each check name to its GitHub App id prevents a workflow job or another app from passing on `skipped` under that name.
 - **Positive**: review threads from any review that runs must still be answered and resolved before a merge, and the `required-checks` log records every accepted skip by check name.
 - **Negative**: a skipped review does not stop a merge, so a pull request skipped by one or both bots can merge without automated review from the skipped bot.
-- **Positive**: a bot review that succeeds before a workflow creates its first check can no longer pass the gate alone.
+- **Positive**: a bot review that succeeds before any other check exists can no longer pass the gate alone.
 - **Neutral**: if either bot changes its GitHub App id or check run name, its `skipped` check runs block `required-checks` again, and its `success` counts as a gate check, until the mapping in `tools/ci/wait_gate_checks.py` is updated.
 - **Negative**: a commit on which CodeRabbit is rate limited stays blocked until CodeRabbit is asked again after its limit resets and reports `success` or `skipped`.
 - **Neutral**: the gate now keeps the newest run per app and check name, where ADR-0036 kept it per check name. A failed check stays a failure when another app reports the same name; only a retry by the same app replaces it.
