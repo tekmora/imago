@@ -18,7 +18,8 @@ WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 REQUIREMENTS_DIR = REPO_ROOT / ".github" / "requirements"
 PIP_INSTALL = re.compile(r"\bpip3?\s+install\b(.*)$")
 OVERRIDES_SUFFIX = "-overrides.txt"
-# Fixed versions an override must keep in its lock (advisory, package, lowest fixed version).
+# Lowest fixed version per advisory that a lock with overrides must keep, whether an override or a
+# locked package itself requires it (advisory, package, version).
 OVERRIDE_FLOORS = {
     "sast": [
         ("GHSA-84m7-p3x7-pcfv", "mcp", (1, 30, 0)),
