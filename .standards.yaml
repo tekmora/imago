@@ -102,7 +102,7 @@ exceptions:
   - rule: release-token
     path: .github/workflows/release-please.yml
     category: C
-    reason: "release-please still uses the workflow token; the move to the plurano-release app is written and lands with branch fix/imago-release-app28 (issue #256, ADR-0039), which removes this entry; category C; ledger imago-bot-pr-app-token-20261113"
+    reason: "release-please still uses the workflow token; the move to the plurano-release app is written and lands with branch fix/imago-release-app28 (issue #256), which removes this entry; category C; ledger imago-bot-pr-app-token-20261113"
     entered: "2026-12-28"
     expires: "2027-01-07"
 register:
@@ -123,4 +123,4 @@ register:
         selector: invariants.*
 release:
   e2e:
-    since: 3094356e24fe55e5dfa8adcbae3e1fc9fd5a480d
+    since: 9cf37a85206c2de2924c00e459189a4ab88898b8

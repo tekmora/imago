@@ -5,11 +5,16 @@ Verifies runtime execution under 'set -euo pipefail', environment variable expan
 package installation commands, service masking, and generated system configurations.
 """
 
+import contextlib
 import os
+import signal
+import subprocess
+import time
 from pathlib import Path
 
 import pytest
 
+from tests.harness import mock_runner
 from tests.harness.live import skip_or_fail
 from tests.harness.mock_runner import GIT_BASH, MockSandbox
 from tests.test_version_pins_consumed import manifest_pin_values
@@ -82,6 +87,15 @@ def nvidia_ctk_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("PATH", str(bin_dir), prepend=os.pathsep)
     monkeypatch.setenv("MOCK_CTK_HOST_WRITE", marker.as_posix())
     return marker
+
+
+class _FakeProcess:
+    def __init__(self, pid: object, events: list[object]) -> None:
+        self.pid = pid
+        self._events = events
+
+    def kill(self) -> None:
+        self._events.append("process.kill")
 
 
 class TestProvisionersExecution:
@@ -485,6 +499,181 @@ class TestProvisionersExecution:
         assert res.returncode == 0, res.stderr
         assert sorted(entry.name for entry in probe.iterdir()) == ["keep.id"]
         assert (probe / "keep.id").read_bytes() == b""
+
+    def test_sandbox_delete_and_truncate_preserve_host_canary(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, require_bash
+    ) -> None:
+        """Canary under tmp_path catches unredirected /etc find/truncate without touching real /etc."""
+        host_canary = tmp_path / "host-canary"
+        host_canary.mkdir()
+        host_file = host_canary / "canary.conf"
+        host_file.write_bytes(b"host-canary\n")
+
+        # sandbox_path passes tmp_path through by design (for mktemp), so PATH wrappers map any
+        # unredirected /etc/imago-sandbox-canary call to host_canary instead of real /etc.
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        for tool in ("find", "truncate"):
+            wrapper = bin_dir / tool
+            wrapper.write_text(
+                "#!/usr/bin/env bash\n"
+                "args=()\n"
+                'for arg in "$@"; do\n'
+                '  case "$arg" in\n'
+                '    /etc/imago-sandbox-canary*) args+=("${MOCK_CANARY_DIR}${arg#/etc/imago-sandbox-canary}") ;;\n'
+                '    *) args+=("$arg") ;;\n'
+                "  esac\n"
+                "done\n"
+                f'PATH="${{PATH#*:}}" exec {tool} "${{args[@]}}"\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+            wrapper.chmod(0o755)
+        monkeypatch.setenv("PATH", str(bin_dir), prepend=os.pathsep)
+        monkeypatch.setenv("MOCK_CANARY_DIR", host_canary.as_posix())
+
+        sandbox = MockSandbox(tmp_path / "sandbox")
+        sandbox_dir = sandbox.sandbox_root / "etc/imago-sandbox-canary"
+        sandbox_dir.mkdir(parents=True)
+        sandbox_file = sandbox_dir / "canary.conf"
+        sandbox_file.write_bytes(b"sandbox-copy\n")
+
+        truncate_probe = tmp_path / "truncate-probe.sh"
+        truncate_probe.write_text("sudo truncate -s 0 /etc/imago-sandbox-canary/canary.conf\n", encoding="utf-8")
+        res_trunc = sandbox.run_script(truncate_probe)
+        assert res_trunc.returncode == 0, res_trunc.stderr
+        assert sandbox_file.read_bytes() == b""
+        assert host_file.read_bytes() == b"host-canary\n"
+
+        delete_probe = tmp_path / "delete-probe.sh"
+        delete_probe.write_text(
+            "sudo find /etc/imago-sandbox-canary -maxdepth 1 -type f -name 'canary.conf' -delete\n",
+            encoding="utf-8",
+        )
+        res_del = sandbox.run_script(delete_probe)
+        assert res_del.returncode == 0, res_del.stderr
+        assert not sandbox_file.exists()
+        assert host_file.read_bytes() == b"host-canary\n"
+
+    @pytest.mark.skipif(not hasattr(os, "killpg"), reason="POSIX process-group signal requires os.killpg")
+    def test_sandbox_timeout_kills_child_processes(self, tmp_path: Path, require_bash) -> None:
+        """On timeout the sandbox signals the whole session so background children do not survive."""
+        pid_file = tmp_path / "child.pid"
+        script = tmp_path / "blocking.sh"
+        script.write_text(
+            f'sleep 30 &\nchild=$!\nprintf "%s\\n" "$child" > "{pid_file.as_posix()}"\nwait "$child"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        sandbox = MockSandbox(tmp_path / "sandbox")
+        child_pid: int | None = None
+        try:
+            # A loaded host can need longer than the first bound to start the child at all.
+            for bound in (3, 20):
+                with pytest.raises(subprocess.TimeoutExpired):
+                    sandbox.run_script(script, timeout=bound)
+                if pid_file.is_file() and pid_file.read_text(encoding="utf-8").strip():
+                    break
+            child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            gone = False
+            for _ in range(50):
+                try:
+                    os.kill(child_pid, 0)
+                except ProcessLookupError:
+                    gone = True
+                    break
+                time.sleep(0.05)
+            assert gone, f"child pid {child_pid} survived sandbox timeout"
+        finally:
+            if child_pid is not None and child_pid > 1:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(child_pid, signal.SIGKILL)
+
+    def test_win32_kill_process_group_runs_taskkill_before_process_kill(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """On Windows taskkill /T /F /PID runs with captured output and a 10s bound before process.kill()."""
+        events: list[object] = []
+
+        def record_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            events.append(("run", cmd, kwargs))
+            return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+        monkeypatch.setattr(mock_runner.sys, "platform", "win32")
+        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
+        monkeypatch.setattr(mock_runner.subprocess, "run", record_run)
+
+        assert mock_runner._kill_process_group(_FakeProcess(4321, events)) is False  # type: ignore[arg-type]
+        assert events == [
+            (
+                "run",
+                ["taskkill", "/T", "/F", "/PID", "4321"],
+                {"capture_output": True, "check": False, "timeout": 10},
+            ),
+            "process.kill",
+        ]
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            pytest.param(FileNotFoundError("taskkill missing"), id="missing"),
+            pytest.param(subprocess.TimeoutExpired(cmd=["taskkill"], timeout=10), id="timeout"),
+        ],
+    )
+    def test_win32_kill_process_group_kills_process_when_taskkill_errors(
+        self, monkeypatch: pytest.MonkeyPatch, failure: BaseException
+    ) -> None:
+        """Missing or timed-out taskkill on Windows is suppressed and still ends in process.kill()."""
+        events: list[object] = []
+
+        def failing_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            events.append(("run", cmd))
+            raise failure
+
+        monkeypatch.setattr(mock_runner.sys, "platform", "win32")
+        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
+        monkeypatch.setattr(mock_runner.subprocess, "run", failing_run)
+
+        assert mock_runner._kill_process_group(_FakeProcess(4321, events)) is False  # type: ignore[arg-type]
+        assert events == [("run", ["taskkill", "/T", "/F", "/PID", "4321"]), "process.kill"]
+
+    @pytest.mark.parametrize(
+        "bad_pid",
+        [
+            pytest.param(1, id="pid-1"),
+            pytest.param(0, id="pid-0"),
+            pytest.param(-1, id="pid-neg1"),
+            pytest.param(True, id="bool-true"),
+        ],
+    )
+    def test_win32_kill_process_group_refuses_unsafe_pids(
+        self, monkeypatch: pytest.MonkeyPatch, bad_pid: object
+    ) -> None:
+        """PIDs 1, 0 and -1 (and booleans) on Windows never reach taskkill and still call process.kill()."""
+        events: list[object] = []
+        monkeypatch.setattr(mock_runner.sys, "platform", "win32")
+        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
+        monkeypatch.setattr(mock_runner.subprocess, "run", lambda *a, **kw: events.append(("run", a, kw)))
+
+        assert mock_runner._kill_process_group(_FakeProcess(bad_pid, events)) is False  # type: ignore[arg-type]
+        assert events == ["process.kill"]
+
+    @pytest.mark.skipif(not hasattr(os, "killpg"), reason="POSIX process-group signal requires os.killpg")
+    def test_linux_kill_process_group_never_calls_taskkill(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """On Linux taskkill never runs, whether os.killpg signals a group or falls back to process.kill()."""
+        events: list[object] = []
+        monkeypatch.setattr(mock_runner.sys, "platform", "linux")
+        monkeypatch.setattr(mock_runner.subprocess, "run", lambda *a, **kw: events.append(("run", a, kw)))
+        monkeypatch.setattr(mock_runner.os, "getpgrp", lambda: 9999, raising=False)
+        monkeypatch.setattr(
+            mock_runner.os, "killpg", lambda pgid, sig: events.append(("killpg", pgid, sig)), raising=False
+        )
+
+        assert mock_runner._kill_process_group(_FakeProcess(4321, events)) is True  # type: ignore[arg-type]
+        assert events == [("killpg", 4321, signal.SIGKILL)]
+
+        events.clear()
+        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
+        assert mock_runner._kill_process_group(_FakeProcess(4321, events)) is False  # type: ignore[arg-type]
+        assert events == ["process.kill"]
 
     def test_netboot_without_a_kernel_stops_before_dracut(self, tmp_path: Path, require_bash) -> None:
         sandbox = MockSandbox(tmp_path)

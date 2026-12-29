@@ -150,17 +150,18 @@ def manifest_pin_values() -> dict[str, str]:
 def _parse_script(source: bytes, filename: str) -> Node:
     shfmt = shutil.which("shfmt")
     if shfmt is None:
-        pytest.fail(f"shfmt is missing from PATH for {filename}; install shfmt-py from .github/requirements/test.txt")
+        return pytest.fail(
+            f"shfmt is missing from PATH for {filename}; install shfmt-py from .github/requirements/test.txt"
+        )
     try:
         result = subprocess.run(
             [shfmt, "--to-json", "-ln", "bash"], input=source, capture_output=True, check=False, timeout=30
         )
     except subprocess.TimeoutExpired as error:
-        pytest.fail(f"shfmt timed out after {error.timeout} seconds parsing {filename}", pytrace=False)
-    else:
-        if result.returncode != 0:
-            pytest.fail(f"shfmt could not parse {filename}: {result.stderr.decode(errors='replace').strip()}")
-        return json.loads(result.stdout)
+        return pytest.fail(f"shfmt timed out after {error.timeout} seconds parsing {filename}", pytrace=False)
+    if result.returncode != 0:
+        return pytest.fail(f"shfmt could not parse {filename}: {result.stderr.decode(errors='replace').strip()}")
+    return json.loads(result.stdout)
 
 
 def _unquoted_heredoc(node: Node) -> bool:
@@ -505,7 +506,8 @@ def _code_operands(command: str, flags: dict[str, Argument | None], args: list[A
     if command in {".", "source"}:
         return ([flags["p"]] if "p" in flags else []) + args[:1]
     if command in _SHELL_COMMANDS:
-        return args[:1] if "c" in flags else []
+        rc_files = [flags[opt] for opt in ("rcfile", "init-file") if opt in flags]
+        return rc_files + (args[:1] if "c" in flags else [])
     if command in {"mapfile", "readarray"}:
         return [flags["C"]] if "C" in flags else []
     return []
@@ -554,7 +556,7 @@ def _command_violations(command: str, args: list[Argument]) -> Iterator[Violatio
     if any(not _plain_name(name) for name in _name_operands(command, flags, operands)):
         yield "dynamic name", command
     if any(not isinstance(code, str) for code in _code_operands(command, flags, operands)):
-        yield "dynamic code", f"{command} -c" if command in _SHELL_COMMANDS else command
+        yield "dynamic code", f"{command} -c" if command in _SHELL_COMMANDS and "c" in flags else command
 
 
 def _call_violations(node: Node) -> Iterator[Violation]:
@@ -827,6 +829,10 @@ class TestVersionPinsConsumed:
             pytest.param(r'eval "echo \$$NAME"', "dynamic code", id="eval"),
             pytest.param('trap "$CODE" EXIT', "dynamic code", id="trap"),
             pytest.param('sudo bash -c "$CODE"', "dynamic code", id="sudo-shell"),
+            pytest.param('bash --rcfile "$CODE"', "dynamic code", id="bash-rcfile"),
+            pytest.param('bash --rcfile="$CODE"', "dynamic code", id="bash-rcfile-equals"),
+            pytest.param('sh --init-file "$CODE"', "dynamic code", id="sh-init-file"),
+            pytest.param('bash --init-file="$CODE"', "dynamic code", id="bash-init-file-equals"),
             pytest.param('. "$FILE"', "dynamic code", id="dot-source"),
             pytest.param("[[ 1 -eq 1 ]]", "arithmetic", id="arithmetic-test-without-pin"),
             pytest.param('echo "$((1))"', "arithmetic", id="arithmetic-expansion-without-pin"),
@@ -861,6 +867,7 @@ class TestVersionPinsConsumed:
             pytest.param("""trap 'rm -rf "${tmpdir}"' EXIT""", "", id="literal-trap"),
             pytest.param("local tmpdir", "", id="literal-local"),
             pytest.param(". /lib/dracut-lib.sh", "", id="literal-source"),
+            pytest.param("bash --rcfile /etc/bash.bashrc --init-file=/etc/profile -c true", "", id="literal-rcfile"),
             pytest.param('exec /sbin/x "$@"', "", id="ordinary-exec"),
             pytest.param('echo "$PIN"', "read", id="ordinary-read"),
         ],
