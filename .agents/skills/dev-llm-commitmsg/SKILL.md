@@ -33,7 +33,7 @@ All commits in `imago` must follow Conventional Commits specification.
 - `ai-infer`: AI inference appliances (vLLM, CDI, NUMA tuning).
 - `gpu-intel`: Intel Arc / Xe drivers and runtimes.
 - `gpu-amd`: AMD Mesa or ROCm 7.2 runtimes.
-- `gpu-nvidia`: NVIDIA generational drivers (580, 595, 615).
+- `gpu-nvidia`: NVIDIA generational drivers (580, 595, 620).
 - `deps`: Dependency bumps in `versions.json`.
 
 ## Rules

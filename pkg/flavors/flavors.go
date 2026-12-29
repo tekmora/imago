@@ -98,7 +98,7 @@ var allFlavors = []Flavor{
 		Name:          "Base NVIDIA Modern",
 		HardwareStack: "NVIDIA Ada / Hopper",
 		KernelProfile: "generic",
-		Description:   "NVIDIA 615 driver, CUDA 13.4 (RTX 4080/4090, L40S, H100)",
+		Description:   "NVIDIA 620 driver, CUDA 13.5 (RTX 4080/4090, L40S, H100)",
 		Provisioners:  []string{"00-base-strip.sh", "05-hypervisor-agents.sh", "10-network-time.sh", "20-kernel-sysctl.sh", "25-baremetal-tuning.sh", "37-gpu-nvidia-modern.sh", "99-cleanup.sh"},
 	},
 	{
@@ -108,7 +108,7 @@ var allFlavors = []Flavor{
 		Name:          "Base NVIDIA Bleeding",
 		HardwareStack: "NVIDIA Blackwell",
 		KernelProfile: "generic",
-		Description:   "NVIDIA 615 driver, CUDA 13.4 (RTX 5090, B200)",
+		Description:   "NVIDIA 620 driver, CUDA 13.5 (RTX 5090, B200)",
 		Provisioners:  []string{"00-base-strip.sh", "05-hypervisor-agents.sh", "10-network-time.sh", "20-kernel-sysctl.sh", "25-baremetal-tuning.sh", "36-gpu-nvidia-bleeding.sh", "99-cleanup.sh"},
 	},
 	{
@@ -170,7 +170,7 @@ var allFlavors = []Flavor{
 		Name:          "Docker NVIDIA Modern",
 		HardwareStack: "NVIDIA Modern",
 		KernelProfile: "generic",
-		Description:   "Docker CE + NVIDIA 615 + Container Toolkit CDI",
+		Description:   "Docker CE + NVIDIA 620 + Container Toolkit CDI",
 		Provisioners:  []string{"00-base-strip.sh", "05-hypervisor-agents.sh", "10-network-time.sh", "20-kernel-sysctl.sh", "25-baremetal-tuning.sh", "37-gpu-nvidia-modern.sh", "40-docker-runtime.sh", "99-cleanup.sh"},
 	},
 	{
@@ -180,7 +180,7 @@ var allFlavors = []Flavor{
 		Name:          "Docker NVIDIA Bleeding",
 		HardwareStack: "NVIDIA Bleeding",
 		KernelProfile: "generic",
-		Description:   "Docker CE + NVIDIA 615 + Container Toolkit CDI",
+		Description:   "Docker CE + NVIDIA 620 + Container Toolkit CDI",
 		Provisioners:  []string{"00-base-strip.sh", "05-hypervisor-agents.sh", "10-network-time.sh", "20-kernel-sysctl.sh", "25-baremetal-tuning.sh", "36-gpu-nvidia-bleeding.sh", "40-docker-runtime.sh", "99-cleanup.sh"},
 	},
 	{
@@ -280,7 +280,7 @@ var allFlavors = []Flavor{
 		HardwareStack:  "NVIDIA Modern",
 		KernelProfile:  "k8s",
 		PreheatProfile: "cilium",
-		Description:    "containerd 2.3.5 + NVIDIA 615 + NVIDIA K8s Plugin",
+		Description:    "containerd 2.3.5 + NVIDIA 620 + NVIDIA K8s Plugin",
 		Provisioners:   []string{"00-base-strip.sh", "05-hypervisor-agents.sh", "10-network-time.sh", "20-kernel-sysctl.sh", "25-baremetal-tuning.sh", "37-gpu-nvidia-modern.sh", "50-k8s-runtime.sh", "55-k8s-precache.sh", "99-cleanup.sh"},
 	},
 	{
@@ -291,7 +291,7 @@ var allFlavors = []Flavor{
 		HardwareStack:  "NVIDIA Bleeding",
 		KernelProfile:  "k8s",
 		PreheatProfile: "cilium",
-		Description:    "containerd 2.3.5 + NVIDIA 615 + NVIDIA K8s Plugin",
+		Description:    "containerd 2.3.5 + NVIDIA 620 + NVIDIA K8s Plugin",
 		Provisioners:   []string{"00-base-strip.sh", "05-hypervisor-agents.sh", "10-network-time.sh", "20-kernel-sysctl.sh", "25-baremetal-tuning.sh", "36-gpu-nvidia-bleeding.sh", "50-k8s-runtime.sh", "55-k8s-precache.sh", "99-cleanup.sh"},
 	},
 
@@ -437,7 +437,7 @@ var allFlavors = []Flavor{
 		Name:          "AI Infer NVIDIA Modern",
 		HardwareStack: "NVIDIA Modern",
 		KernelProfile: "ai-infer",
-		Description:   "Transparent hugepages, numactl, vLLM/Ollama (NVIDIA 615)",
+		Description:   "Transparent hugepages, numactl, vLLM/Ollama (NVIDIA 620)",
 		Provisioners:  []string{"00-base-strip.sh", "05-hypervisor-agents.sh", "10-network-time.sh", "20-kernel-sysctl.sh", "25-baremetal-tuning.sh", "37-gpu-nvidia-modern.sh", "40-docker-runtime.sh", "60-ai-infer-runtime.sh", "99-cleanup.sh"},
 	},
 	{
@@ -447,7 +447,7 @@ var allFlavors = []Flavor{
 		Name:          "AI Infer NVIDIA Bleeding",
 		HardwareStack: "NVIDIA Bleeding",
 		KernelProfile: "ai-infer",
-		Description:   "Transparent hugepages, Blackwell RTX 5090 / B200 (NVIDIA 615)",
+		Description:   "Transparent hugepages, Blackwell RTX 5090 / B200 (NVIDIA 620)",
 		Provisioners:  []string{"00-base-strip.sh", "05-hypervisor-agents.sh", "10-network-time.sh", "20-kernel-sysctl.sh", "25-baremetal-tuning.sh", "36-gpu-nvidia-bleeding.sh", "40-docker-runtime.sh", "60-ai-infer-runtime.sh", "99-cleanup.sh"},
 	},
 

@@ -56,7 +56,7 @@ Hardware acceleration drivers and runtimes must remain strictly isolated by gene
 - **NVIDIA Segmentation**:
   - `legacy`: Driver 580 + CUDA 13.0 (Pascal / Volta).
   - `mainstream`: Driver 595 + CUDA 13.2 (Turing / Ampere / Ada).
-  - `bleeding`: Driver 615 + CUDA 13.4 (Blackwell RTX 5090 / B200).
+  - `bleeding`: Driver 620 + CUDA 13.5 (Blackwell RTX 5090 / B200).
   - `datacenter`: NVIDIA Open Kernel Modules + Fabric Manager (Hopper / Blackwell).
 
 Cross-generation driver mixing or monolithic "universal" driver bloat is strictly prohibited to prevent kernel module conflicts and ABI drift.
