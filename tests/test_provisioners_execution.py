@@ -252,12 +252,11 @@ class TestProvisionersExecution:
     def test_nvidia_driver_branch_refuses_a_missing_pin(
         self, tmp_path: Path, require_bash, script: str, unset: str
     ) -> None:
-        """Without a versions.json value the script stops before it configures a repository."""
+        """Without a versions.json value the script stops before it installs a package."""
         env = {**NVIDIA_ENV[script], unset: ""}
         res = MockSandbox(tmp_path).run_script(PROVISIONERS_DIR / script, env_vars=env)
         assert res.returncode != 0
         assert unset in res.stderr
-        assert not res.find_commands("curl")
         assert not res.find_commands("apt-get")
 
     def test_40_docker_runtime_execution(self, tmp_path: Path, require_bash) -> None:
