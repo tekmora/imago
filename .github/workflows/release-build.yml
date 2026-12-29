@@ -20,11 +20,13 @@ jobs:
   build-matrix:
     name: Build Image (${{ matrix.flavor }})
     runs-on: ubuntu-26.04
-    # The slowest measured build job took 152 min (base-nvidia-legacy, 2026-10-18), the slowest
-    # successful one 115 min; without a bound a hung job runs until the 6 h platform default.
-    timeout-minutes: 240
+    # p95 of 37 successful build jobs 106.7 min (slowest 115.6 min), x2 rounded up, measured
+    # 2026-11-13; without a bound a hung job runs until the 6 h platform default. The praetor
+    # job-timeout gate (engine 3321dc68 and later) judges this reusable workflow statically
+    # (120 min ceiling), so the pin that brings that gate also needs a job-timeout exception.
+    timeout-minutes: 214
     permissions:
-      contents: write # upload the image assets to the published release
+      contents: write # upload the image assets to the draft release
       id-token: write # keyless provenance attestation via OIDC
       attestations: write # SLSA build provenance attestation
     strategy:
@@ -84,7 +86,7 @@ jobs:
           FLAVOR: ${{ matrix.flavor }}
         run: python3 -I tools/ci/boot_smoke.py --image packer/output-images/"${FLAVOR}"/*.qcow2 --accel tcg --timeout 1500
       - name: Install Syft
-        uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
       - name: Generate SBOMs from the Image Root File System
         # Syft reads no qcow2 disk: pointed at the file it writes a valid, empty SBOM. The
         # image is attached read-only through qemu-nbd and its root file system mounted
@@ -129,12 +131,12 @@ jobs:
       - name: Attest Build Provenance
         # Attests every asset of this flavor (whole assets and parts) in the job that built them.
         id: attest
-        if: github.event_name == 'release'
+        if: github.event_name == 'push'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: packer/output-images/${{ matrix.flavor }}/checksums-${{ matrix.flavor }}.sha256
       - name: Verify the Provenance
-        if: github.event_name == 'release'
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
@@ -179,12 +181,12 @@ jobs:
           python3 -I tools/ci/netboot_smoke.py --assets "${out}" --flavor "${FLAVOR}" --accel tcg --timeout 1500
           python3 -I tools/ci/netboot_smoke.py --assets "${out}" --flavor "${FLAVOR}" --accel tcg --timeout 1500 --expect-mismatch
       - name: Upload Release Artifacts
-        if: github.event_name == 'release'
+        if: github.event_name == 'push'
         # --clobber replaces an asset of the same name, so a re-run of a failed flavor
         # uploads again instead of failing on the asset the first attempt left.
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.ref_name }}
           FLAVOR: ${{ matrix.flavor }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
@@ -195,11 +197,11 @@ jobs:
 
   sign:
     # Runs only when every flavor built, so the signed SHA256SUMS covers the whole release.
-    # Keyless signing writes a public transparency-log entry, so it runs on a published
-    # release only, never on the schedule or a manual run.
+    # Keyless signing writes a public transparency-log entry, so it runs for a release
+    # tag only, never on the schedule or a manual run.
     name: Sign the Release Checksums
     needs: build-matrix
-    if: github.event_name == 'release'
+    if: github.event_name == 'push'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
@@ -217,7 +219,7 @@ jobs:
       - name: Merge the Flavor Checksums
         run: python3 -I tools/ci/release_assets.py merge --out SHA256SUMS checksums/checksums-*.sha256
       - name: Install Cosign
-        uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign SHA256SUMS
         run: cosign sign-blob --yes --bundle SHA256SUMS.bundle SHA256SUMS
       - name: Verify the Signature
@@ -230,6 +232,13 @@ jobs:
       - name: Upload the Signed Checksums
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.ref_name }}
         run: |
           gh release upload "${TAG}" --repo "${GITHUB_REPOSITORY}" --clobber SHA256SUMS SHA256SUMS.bundle
+      - name: Publish the Release
+        # Last step: the draft becomes public only with every asset and the signed checksums
+        # on it. A failed flavor or signature leaves the draft in place for a re-run.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --draft=false

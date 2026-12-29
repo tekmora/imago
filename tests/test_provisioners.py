@@ -38,6 +38,7 @@ class TestProvisionersIntegrity:
                     text=True,
                     cwd=str(REPO_ROOT),
                     check=False,
+                    timeout=30,
                 )
                 assert res.stdout.startswith("100755"), f"Script {script.name} is not executable in git"
             else:
@@ -109,6 +110,7 @@ class TestProvisionersIntegrity:
             capture_output=True,
             text=True,
             check=False,
+            timeout=120,
         )
         assert result.returncode == 0, f"ShellCheck failed on provisioners:\n{result.stdout}"
 

@@ -78,8 +78,8 @@ def _check_build_matrix_steps(steps: list[dict[str, Any]]) -> list[str]:
         return findings
 
     attest_step = steps[attest_idx]
-    if attest_step.get("if") != "github.event_name == 'release'":
-        findings.append("attest step in build-matrix lacks if: github.event_name == 'release'")
+    if attest_step.get("if") != "github.event_name == 'push'":
+        findings.append("attest step in build-matrix lacks if: github.event_name == 'push'")
 
     if build_idx is not None and upload_idx is not None and not (build_idx < attest_idx < upload_idx):
         findings.append("attest step is not between build step and upload step")
@@ -168,7 +168,7 @@ def test_build_matrix_attest_step_order_and_checksums() -> None:
     attest_step = steps[attest_idx]
     assert attest_step.get("id") == "attest"
     assert "actions/attest@" in attest_step.get("uses", "")
-    assert attest_step.get("if") == "github.event_name == 'release'"
+    assert attest_step.get("if") == "github.event_name == 'push'"
 
 
 def test_no_download_or_cache_before_attest_in_build_matrix() -> None:

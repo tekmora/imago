@@ -534,8 +534,8 @@ def test_build_job_keeps_the_checksums_and_uploads_no_unsigned_sha256sums():
         "packer/output-images/${{ matrix.flavor }}/*.ipxe",
     ]
     upload = steps(job)[index(job, lambda s: runs(s, r"gh release upload "))]
-    assert upload["if"] == "github.event_name == 'release'"
-    assert upload["env"]["TAG"] == "${{ github.event.release.tag_name }}"
+    assert upload["if"] == "github.event_name == 'push'"
+    assert upload["env"]["TAG"] == "${{ github.ref_name }}"
     assert upload["env"]["FLAVOR"] == "${{ matrix.flavor }}"
     assert upload["env"]["BUNDLE"] == "${{ steps.attest.outputs.bundle-path }}"
     assert "SHA256SUMS" not in upload["run"]
@@ -559,16 +559,17 @@ def test_netboot_smoke_step_runs_on_manual_dispatch_with_negative_check():
     assert "continue-on-error" not in step["run"]
 
 
-def test_sign_job_signs_verifies_then_uploads_on_release_only():
+def test_sign_job_signs_verifies_uploads_then_publishes_on_a_tag_only():
     job = load(BUILD)["jobs"]["sign"]
     assert job["needs"] == "build-matrix"
-    assert job["if"] == "github.event_name == 'release'"
+    assert job["if"] == "github.event_name == 'push'"
     assert job["permissions"] == {"contents": "write", "id-token": "write"}
     merge = index(job, lambda s: runs(s, r"release_assets\.py merge --out SHA256SUMS "))
     sign = index(job, lambda s: runs(s, r"^cosign sign-blob --yes --bundle SHA256SUMS\.bundle SHA256SUMS$"))
     verify = index(job, lambda s: runs(s, r"cosign verify-blob --bundle SHA256SUMS\.bundle"))
     upload = index(job, lambda s: runs(s, r"gh release upload "))
-    assert merge < sign < verify < upload
+    publish = index(job, lambda s: runs(s, r"gh release edit "))
+    assert merge < sign < verify < upload < publish == len(steps(job)) - 1
     verify_run = steps(job)[verify]["run"]
     assert (
         '--certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release-build.yml@${GITHUB_REF}"'
@@ -580,6 +581,29 @@ def test_sign_job_signs_verifies_then_uploads_on_release_only():
         "SHA256SUMS",
         "SHA256SUMS.bundle",
     ]
+
+
+def test_release_is_a_tagged_draft_that_only_the_sign_job_publishes():
+    package = json.loads((ROOT / "release-please-config.json").read_text(encoding="utf-8"))["packages"]["."]
+    assert package["draft"] is True
+    assert package["force-tag-creation"] is True
+    publishers = [
+        (name, step["run"].strip())
+        for name, job in load(BUILD)["jobs"].items()
+        for step in steps(job)
+        if "--draft=false" in step.get("run", "")
+    ]
+    assert publishers == [("sign", 'gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --draft=false')]
+
+
+def test_release_build_starts_on_a_version_tag_not_on_the_release_event():
+    triggers = load(RELEASE)[True]  # PyYAML reads the unquoted key `on` as True.
+    assert set(triggers) == {"schedule", "push", "workflow_dispatch"}
+    assert triggers["push"] == {"tags": ["v[0-9]+.[0-9]+.[0-9]+"]}
+    for path in (RELEASE, BUILD):
+        text = path.read_text(encoding="utf-8")
+        assert "github.event.release" not in text
+        assert "github.event_name == 'release'" not in text
 
 
 def test_every_action_is_pinned_to_a_commit():

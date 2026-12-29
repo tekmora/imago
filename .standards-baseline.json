@@ -1,8 +1,66 @@
 {
   "version": 1,
-  "generated_at": "2026-10-17T14:27:42Z",
+  "generated_at": "2026-12-28T22:36:11Z",
   "repository": "cordanaLLM/imago",
   "commit_sha": "7f57411615c9981eed7252b334028d9a675daddc",
-  "total_infractions": 0,
-  "infractions": []
+  "total_infractions": 8,
+  "increase_rationale": "adoption baseline",
+  "infractions": [
+    {
+      "rule_id": "HISS-11",
+      "file_path": "tests/test_manifest.py",
+      "line_number": 137,
+      "message": "docker.io/intel/intel-gpu-plugin:0.36.0",
+      "fingerprint": "tests/test_manifest.py:HISS-11:image:docker.io/intel/intel-gpu-plugin:0.36.0"
+    },
+    {
+      "rule_id": "HISS-11",
+      "file_path": "tests/test_manifest.py",
+      "line_number": 137,
+      "message": "localhost:5000/a/b:1",
+      "fingerprint": "tests/test_manifest.py:HISS-11:image:localhost:5000/a/b:1"
+    },
+    {
+      "rule_id": "HISS-11",
+      "file_path": "tests/test_manifest.py",
+      "line_number": 137,
+      "message": "registry:5000/a:1",
+      "fingerprint": "tests/test_manifest.py:HISS-11:image:registry:5000/a:1"
+    },
+    {
+      "rule_id": "HISS-11",
+      "file_path": "tests/test_upstream_sources.py",
+      "line_number": 159,
+      "message": "quay.io/example/fictional:v0.0.0-planted",
+      "fingerprint": "tests/test_upstream_sources.py:HISS-11:image:quay.io/example/fictional:v0.0.0-planted"
+    },
+    {
+      "rule_id": "HISS-11",
+      "file_path": "tests/test_upstream_sources.py",
+      "line_number": 166,
+      "message": "nvcr.io/nvidia/k8s-device-plugin:v0.0.0",
+      "fingerprint": "tests/test_upstream_sources.py:HISS-11:image:nvcr.io/nvidia/k8s-device-plugin:v0.0.0"
+    },
+    {
+      "rule_id": "HISS-11",
+      "file_path": "tests/test_upstream_sources.py",
+      "line_number": 296,
+      "message": "docker.io/flannel/flannel:v0.28.9",
+      "fingerprint": "tests/test_upstream_sources.py:HISS-11:image:docker.io/flannel/flannel:v0.28.9"
+    },
+    {
+      "rule_id": "HISS-11",
+      "file_path": "tests/test_upstream_sources.py",
+      "line_number": 301,
+      "message": "docker.io/busybox:1.37",
+      "fingerprint": "tests/test_upstream_sources.py:HISS-11:image:docker.io/busybox:1.37"
+    },
+    {
+      "rule_id": "HISS-11",
+      "file_path": "tests/test_upstream_sources.py",
+      "line_number": 302,
+      "message": "ghcr.io/kube-vip/kube-vip:v1.2.3",
+      "fingerprint": "tests/test_upstream_sources.py:HISS-11:image:ghcr.io/kube-vip/kube-vip:v1.2.3"
+    }
+  ]
 }

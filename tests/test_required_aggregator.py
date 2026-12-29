@@ -1,8 +1,8 @@
 # Copyright 2026 Lusoris
 """Verification of the pull request job shape the required-checks aggregator relies on (ADR-0027).
 
-`.github/workflows/required-aggregator.yml` accepts no skipped check. That holds only
-while no job a pull request starts can be skipped: every such job begins with the draft
+`.github/workflows/required-aggregator.yml` accepts no skipped check of a workflow job (a skipped
+review of two bots is accepted, ADR-0041). That holds only while no job a pull request starts can be skipped: every such job begins with the draft
 step, carries no job condition and needs no other job, and its workflow restarts on
 `ready_for_review`. A job with nothing to check passes through its path filter instead
 of skipping (tests/test_path_filters.py). These tests hold every pull request job to that
@@ -23,7 +23,7 @@ WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 AGGREGATOR = WORKFLOWS / "required-aggregator.yml"
 RULESET = REPO_ROOT / ".github" / "rulesets" / "main.json"
 VERSION = re.compile(r"\d+\.\d+")
-WAIT_STEP = "Wait for every other check; each must succeed"
+WAIT_STEP = "Wait for every other check"
 WAIT_SCRIPT = "tools/ci/wait_gate_checks.py"
 READY = "ready_for_review"
 
@@ -179,12 +179,36 @@ def aggregator_filter() -> re.Pattern[str]:
     return re.compile(wait_step()["env"]["KEEP_CHECKS"])
 
 
+def gate_events(document: dict) -> set[str]:
+    """The events that start this workflow on a pull request or on main; a push of tags only is none."""
+    on = triggers(document)
+    events = GATE_EVENTS & set(on)
+    push = on.get("push") or {}
+    if "tags" in push and not {"branches", "branches-ignore"} & set(push):
+        events.discard("push")
+    return events
+
+
+@pytest.mark.parametrize(
+    ("on", "expected"),
+    [
+        ({"push": {"tags": ["v*"]}, "schedule": []}, set()),
+        ({"push": {"tags": ["v*"], "branches": ["main"]}}, {"push"}),
+        ({"push": {"branches": ["main"]}, "pull_request": None}, {"push", "pull_request"}),
+        ("push", {"push"}),
+        ({"workflow_dispatch": None}, set()),
+    ],
+)
+def test_gate_events_ignore_a_push_of_tags_only(on, expected):
+    assert gate_events({"on": on}) == expected
+
+
 def job_names(gate: bool) -> list[str]:
     """Job names of the workflows a push or pull request starts (gate) or never starts."""
     names = []
     for path in sorted(WORKFLOWS.glob("*.yml")):
         document = load(path)
-        if bool(GATE_EVENTS & set(triggers(document))) != gate:
+        if bool(gate_events(document)) != gate:
             continue
         for job_id, job in (document.get("jobs") or {}).items():
             if "uses" in job and job["uses"].startswith("./.github/workflows/"):

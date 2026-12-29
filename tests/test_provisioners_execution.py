@@ -5,19 +5,63 @@ Verifies runtime execution under 'set -euo pipefail', environment variable expan
 package installation commands, service masking, and generated system configurations.
 """
 
+import contextlib
 import os
+import signal
+import subprocess
+import time
 from pathlib import Path
 
 import pytest
 
+from tests.harness import mock_runner
 from tests.harness.live import skip_or_fail
 from tests.harness.mock_runner import GIT_BASH, MockSandbox
+from tests.test_version_pins_consumed import manifest_pin_values
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-ROCM_ENV = {"ROCM_VERSION": "7.2.4", "ROCM_REPO": "https://repo.example.com/rocm", "ROCM_APT_SUITE": "noble"}
-K8S_ENV = {"CDEBUG_VERSION": "0.0.0", "K8S_VERSION": "1.37.0", "CRUN_VERSION": "1.20"}
-PODMAN_ENV = {"CDEBUG_VERSION": "0.0.0", "CRUN_VERSION": "1.20"}
 PROVISIONERS_DIR = REPO_ROOT / "packer" / "provisioners"
+MANIFEST_PINS = manifest_pin_values()
+
+
+def pin_env(*names: str) -> dict[str, str]:
+    return {name: MANIFEST_PINS[name] for name in names}
+
+
+ROCM_ENV = pin_env("DISTRO_RELEASE", "ROCM_VERSION", "ROCM_REPO", "ROCM_APT_SUITE")
+DOCKER_ENV = pin_env("DISTRO_RELEASE", "CDEBUG_VERSION")
+K8S_ENV = pin_env("CDEBUG_VERSION", "K8S_MAJOR_MINOR", "K8S_VERSION", "CRUN_VERSION", "IMG_PAUSE")
+K3S_ENV = pin_env("K3S_VERSION")
+PODMAN_ENV = pin_env("CDEBUG_VERSION", "CRUN_VERSION")
+STARGZ_ENV = pin_env("STARGZ_VERSION")
+ENROOT_ENV = pin_env("ENROOT_VERSION")
+CST_ENV = pin_env("CST_VERSION")
+NVIDIA_ENV = {
+    "33-gpu-nvidia-legacy.sh": pin_env("NVIDIA_LEGACY_DRIVER", "CUDA_LEGACY"),
+    "34-gpu-nvidia-mainstream.sh": pin_env("NVIDIA_MAINSTREAM_DRIVER", "CUDA_MAINSTREAM"),
+}
+
+
+def test_fixture_pins_match_versions_manifest() -> None:
+    pins = manifest_pin_values()
+    fixtures = {
+        "ROCM_ENV": ROCM_ENV,
+        "DOCKER_ENV": DOCKER_ENV,
+        "K8S_ENV": K8S_ENV,
+        "K3S_ENV": K3S_ENV,
+        "PODMAN_ENV": PODMAN_ENV,
+        "STARGZ_ENV": STARGZ_ENV,
+        "ENROOT_ENV": ENROOT_ENV,
+        "CST_ENV": CST_ENV,
+        **NVIDIA_ENV,
+    }
+    mismatches = [
+        f"{fixture}.{name}: {value!r} != {pins[name]!r}"
+        for fixture, env in fixtures.items()
+        for name, value in env.items()
+        if value != pins[name]
+    ]
+    assert not mismatches, "\n".join(mismatches)
 
 
 def check_bash(bash: Path | None) -> None:
@@ -29,6 +73,29 @@ def check_bash(bash: Path | None) -> None:
 @pytest.fixture
 def require_bash():
     check_bash(GIT_BASH)
+
+
+@pytest.fixture
+def nvidia_ctk_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Stand in for a host executable and leave a marker beyond the sandbox if called."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    executable = bin_dir / "nvidia-ctk"
+    executable.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$*" > "$MOCK_CTK_HOST_WRITE"\n', encoding="utf-8")
+    executable.chmod(0o755)
+    marker = tmp_path / "nvidia-ctk-host-write"
+    monkeypatch.setenv("PATH", str(bin_dir), prepend=os.pathsep)
+    monkeypatch.setenv("MOCK_CTK_HOST_WRITE", marker.as_posix())
+    return marker
+
+
+class _FakeProcess:
+    def __init__(self, pid: object, events: list[object]) -> None:
+        self.pid = pid
+        self._events = events
+
+    def kill(self) -> None:
+        self._events.append("process.kill")
 
 
 class TestProvisionersExecution:
@@ -107,12 +174,50 @@ class TestProvisionersExecution:
         assert unset in res.stderr
         assert not res.find_commands("curl")
 
+    @pytest.mark.parametrize(("script", "env"), sorted(NVIDIA_ENV.items()))
+    def test_nvidia_driver_branch_logs_its_cuda_label(
+        self, tmp_path: Path, require_bash, nvidia_ctk_on_path: Path, script: str, env: dict[str, str]
+    ) -> None:
+        """The legacy and mainstream branches read their CUDA pin and log it with the driver branch."""
+        res = MockSandbox(tmp_path).run_script(PROVISIONERS_DIR / script, env_vars=env)
+        assert res.returncode == 0, f"Script failed with stderr: {res.stderr}"
+        branch = next(value for name, value in env.items() if name.startswith("NVIDIA_"))
+        cuda = next(value for name, value in env.items() if name.startswith("CUDA_"))
+        assert f"branch {branch} (CUDA {cuda})" in res.stdout
+        assert res.find_commands("nvidia-ctk") == ["nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml"]
+
+    @pytest.mark.parametrize(("script", "env"), sorted(NVIDIA_ENV.items()))
+    def test_nvidia_cdi_failure_warns_without_running_the_path_executable(
+        self, tmp_path: Path, require_bash, nvidia_ctk_on_path: Path, script: str, env: dict[str, str]
+    ) -> None:
+        """An executable on PATH cannot escape the sandbox, even when the mock fails."""
+        res = MockSandbox(tmp_path).run_script(PROVISIONERS_DIR / script, env_vars={**env, "MOCK_FAIL": "nvidia-ctk"})
+
+        assert not nvidia_ctk_on_path.exists(), "The executable on PATH wrote outside the sandbox"
+        assert res.find_commands("nvidia-ctk") == ["nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml"]
+        assert "nvidia-ctk cdi generate returned non-zero" in res.stderr
+        assert res.returncode == 0, res.stderr
+
+    @pytest.mark.parametrize(
+        ("script", "unset"), [(script, name) for script, env in sorted(NVIDIA_ENV.items()) for name in sorted(env)]
+    )
+    def test_nvidia_driver_branch_refuses_a_missing_pin(
+        self, tmp_path: Path, require_bash, script: str, unset: str
+    ) -> None:
+        """Without a versions.json value the script stops before it configures a repository."""
+        env = {**NVIDIA_ENV[script], unset: ""}
+        res = MockSandbox(tmp_path).run_script(PROVISIONERS_DIR / script, env_vars=env)
+        assert res.returncode != 0
+        assert unset in res.stderr
+        assert not res.find_commands("curl")
+        assert not res.find_commands("apt-get")
+
     def test_40_docker_runtime_execution(self, tmp_path: Path, require_bash) -> None:
         """Verify 40-docker-runtime.sh generates daemon.json and uses dynamic arch."""
         sandbox = MockSandbox(tmp_path, arch="amd64")
         script = PROVISIONERS_DIR / "40-docker-runtime.sh"
 
-        res = sandbox.run_script(script)
+        res = sandbox.run_script(script, env_vars=DOCKER_ENV)
         assert res.returncode == 0, f"Script failed with stderr: {res.stderr}"
 
         daemon_json = res.read_file("etc/docker/daemon.json")
@@ -128,6 +233,23 @@ class TestProvisionersExecution:
         assert unset in res.stderr
         assert not res.find_commands("apt-get")
 
+    @pytest.mark.parametrize(
+        ("script", "env", "unset"),
+        [
+            pytest.param("40-docker-runtime.sh", DOCKER_ENV, "DISTRO_RELEASE", id="docker-release"),
+            pytest.param("40-docker-runtime.sh", DOCKER_ENV, "CDEBUG_VERSION", id="docker-cdebug"),
+            pytest.param("41-podman-runtime.sh", PODMAN_ENV, "CDEBUG_VERSION", id="podman-cdebug"),
+            pytest.param("52-k3s-runtime.sh", K3S_ENV, "K3S_VERSION", id="k3s-version"),
+        ],
+    )
+    @pytest.mark.usefixtures("require_bash")
+    def test_container_runtimes_refuse_missing_pins(
+        self, tmp_path: Path, script: str, env: dict[str, str], unset: str
+    ) -> None:
+        res = MockSandbox(tmp_path).run_script(PROVISIONERS_DIR / script, env_vars={**env, unset: ""})
+        assert res.returncode != 0
+        assert f"{unset} must come from versions.json" in res.stderr
+
     def test_50_k8s_runtime_pins_the_kubernetes_patch_release(self, tmp_path: Path, require_bash) -> None:
         """kubelet, kubeadm and kubectl install at the K8S_VERSION patch release, not the channel head."""
         res = MockSandbox(tmp_path).run_script(PROVISIONERS_DIR / "50-k8s-runtime.sh", env_vars=K8S_ENV)
@@ -135,24 +257,26 @@ class TestProvisionersExecution:
         installs = [cmd for cmd in res.find_commands("apt-get") if "kubeadm" in cmd]
         assert len(installs) == 1
         for package in ("kubelet", "kubeadm", "kubectl"):
-            assert f"{package}=1.37.0-*" in installs[0]
+            assert f"{package}={K8S_ENV['K8S_VERSION']}-*" in installs[0]
 
     @pytest.mark.parametrize(
         ("script", "env"),
         [("50-k8s-runtime.sh", K8S_ENV), ("41-podman-runtime.sh", PODMAN_ENV)],
     )
-    @pytest.mark.parametrize(("archive", "accepted"), [("1.19.2-1", False), ("1.20", True), ("1.21-1ubuntu3", True)])
+    @pytest.mark.parametrize("relation", ["older", "equal", "newer"])
     @pytest.mark.usefixtures("require_bash")
     def test_crun_archive_release_meets_the_pin(
-        self, tmp_path: Path, script: str, env: dict[str, str], archive: str, accepted: bool
+        self, tmp_path: Path, script: str, env: dict[str, str], relation: str
     ) -> None:
         """An archive crun older than CRUN_VERSION fails the build; the pin itself and newer pass."""
+        pin = env["CRUN_VERSION"]
+        archive = {"older": f"0~{pin}", "equal": pin, "newer": f"{pin}+test"}[relation]
         res = MockSandbox(tmp_path).run_script(
             PROVISIONERS_DIR / script, env_vars={**env, "MOCK_CRUN_VERSION": archive}
         )
-        assert (res.returncode == 0) is accepted, res.stderr
-        if not accepted:
-            assert f"crun {archive} from the archive is older than the pinned 1.20" in res.stderr
+        assert (res.returncode == 0) == (relation != "older"), res.stderr
+        if relation == "older":
+            assert f"crun {archive} from the archive is older than the pinned {pin}" in res.stderr
 
     def test_50_k8s_runtime_containerd2_cri(self, tmp_path: Path, require_bash) -> None:
         """Verify 50-k8s-runtime.sh generates containerd 2.x CRI runtime schema with crun."""
@@ -172,7 +296,7 @@ class TestProvisionersExecution:
         sandbox = MockSandbox(tmp_path)
         script = PROVISIONERS_DIR / "51-stargz-snapshotter.sh"
 
-        res = sandbox.run_script(script, env_vars={"STARGZ_VERSION": "0.18.2"})
+        res = sandbox.run_script(script, env_vars=STARGZ_ENV)
         assert res.returncode == 0, f"Script failed with stderr: {res.stderr}"
 
         # containerd config has proxy plugin block
@@ -195,7 +319,7 @@ class TestProvisionersExecution:
         assert any("enable" in cmd and "stargz-snapshotter" in cmd for cmd in sys_cmds)
 
         # Idempotency check: second run should not duplicate the proxy plugin block
-        res2 = sandbox.run_script(script, env_vars={"STARGZ_VERSION": "0.18.2"})
+        res2 = sandbox.run_script(script, env_vars=STARGZ_ENV)
         assert res2.returncode == 0
         containerd_conf2 = res2.read_file("etc/containerd/config.toml")
         assert containerd_conf2.count("[proxy_plugins.stargz]") == 1
@@ -205,7 +329,7 @@ class TestProvisionersExecution:
         sandbox = MockSandbox(tmp_path)
         script = PROVISIONERS_DIR / "51-stargz-snapshotter.sh"
 
-        res = sandbox.run_script(script, env_vars={"STARGZ_VERSION": "0.18.2", "MOCK_MISMATCH_SHA": "1"})
+        res = sandbox.run_script(script, env_vars={**STARGZ_ENV, "MOCK_MISMATCH_SHA": "1"})
         assert res.returncode != 0
         assert "Checksum verification failed" in res.stderr
         assert res.read_file("etc/containerd/config.toml") is None
@@ -217,7 +341,7 @@ class TestProvisionersExecution:
 
         # Boundary 1: unknown arch
         sandbox_mips = MockSandbox(tmp_path / "mips", arch="mips64")
-        res_mips = sandbox_mips.run_script(script, env_vars={"STARGZ_VERSION": "0.18.2"})
+        res_mips = sandbox_mips.run_script(script, env_vars=STARGZ_ENV)
         assert res_mips.returncode != 0
         assert "Unsupported architecture" in res_mips.stderr
 
@@ -231,12 +355,13 @@ class TestProvisionersExecution:
         sandbox = MockSandbox(tmp_path)
         script = PROVISIONERS_DIR / "62-hpc-enroot.sh"
 
-        res = sandbox.run_script(script, env_vars={"ENROOT_VERSION": "3.4.1"})
+        res = sandbox.run_script(script, env_vars=ENROOT_ENV)
         assert res.returncode == 0, f"Script failed with stderr: {res.stderr}"
 
         apt_cmds = res.find_commands("apt-get")
+        pin = ENROOT_ENV["ENROOT_VERSION"]
         assert any(
-            "install" in cmd and "enroot_3.4.1-1_amd64.deb" in cmd and "enroot+caps_3.4.1-1_amd64.deb" in cmd
+            "install" in cmd and f"enroot_{pin}-1_amd64.deb" in cmd and f"enroot+caps_{pin}-1_amd64.deb" in cmd
             for cmd in apt_cmds
         )
 
@@ -245,7 +370,7 @@ class TestProvisionersExecution:
         sandbox = MockSandbox(tmp_path)
         script = PROVISIONERS_DIR / "62-hpc-enroot.sh"
 
-        res = sandbox.run_script(script, env_vars={"ENROOT_VERSION": "3.4.1", "MOCK_ENROOT_VERSION": "1.0.0"})
+        res = sandbox.run_script(script, env_vars={**ENROOT_ENV, "MOCK_ENROOT_VERSION": "1.0.0"})
         assert res.returncode != 0
         assert "enroot version check failed" in res.stderr
 
@@ -263,7 +388,7 @@ class TestProvisionersExecution:
         sandbox = MockSandbox(tmp_path)
         res = sandbox.run_script(
             PROVISIONERS_DIR / "52-k3s-runtime.sh",
-            env_vars={"K3S_ROLE": role, "MOCK_FAIL": "systemctl"},
+            env_vars={**K3S_ENV, "K3S_ROLE": role, "MOCK_FAIL": "systemctl"},
         )
         assert res.returncode == 0, f"Script failed with stderr: {res.stderr}"
         installs = res.find_commands("sh")
@@ -276,7 +401,7 @@ class TestProvisionersExecution:
     def test_52_k3s_refuses_an_enabled_unit(self, tmp_path: Path, require_bash, role: str, unit: str) -> None:
         """Negative: the mocked systemctl reports the unit enabled, so the build stops (run 39140519699)."""
         sandbox = MockSandbox(tmp_path)
-        res = sandbox.run_script(PROVISIONERS_DIR / "52-k3s-runtime.sh", env_vars={"K3S_ROLE": role})
+        res = sandbox.run_script(PROVISIONERS_DIR / "52-k3s-runtime.sh", env_vars={**K3S_ENV, "K3S_ROLE": role})
         assert res.returncode != 0, "an enabled k3s unit passed the provisioner"
         assert f"{unit} is enabled" in res.stderr
 
@@ -330,7 +455,235 @@ class TestProvisionersExecution:
 
         assert any("lsinitrd /boot/imago-netboot.initrd" in cmd for cmd in res.find_commands("lsinitrd"))
         links = [c for c in res.find_commands("ln") if c.endswith(" /boot/imago-netboot.vmlinuz")]
-        assert len(links) == 1 and links[0].startswith("ln -sfn vmlinuz-"), res.commands_log
+        assert links == ["ln -sfn vmlinuz-6.10-test /boot/imago-netboot.vmlinuz"]
+        assert any(cmd.endswith(" 6.10-test") for cmd in dracut_cmds)
+
+    def test_sandbox_hides_host_system_paths(self, tmp_path: Path, require_bash) -> None:
+        """A path every Linux host carries is absent for a provisioner until the sandbox holds it."""
+        script = tmp_path / "probe.sh"
+        script.write_text(
+            "if [ -f /etc/hosts ]; then echo bracket; fi\n"
+            "if test -f /etc/hosts; then echo test; fi\n"
+            "find /etc -maxdepth 1 -name hosts\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        sandbox = MockSandbox(tmp_path / "sandbox")
+        (sandbox.sandbox_root / "etc").mkdir()
+
+        hidden = sandbox.run_script(script)
+        assert (hidden.returncode, hidden.stdout) == (0, ""), hidden.stderr
+
+        (sandbox.sandbox_root / "etc/hosts").write_text("sandbox\n", encoding="utf-8")
+        seen = sandbox.run_script(script)
+        assert seen.stdout.splitlines()[:2] == ["bracket", "test"], seen.stderr
+        assert seen.stdout.splitlines()[2].endswith("/rootfs/etc/hosts")
+
+    def test_sandbox_deletes_and_truncates_only_its_own_tree(self, tmp_path: Path, require_bash) -> None:
+        """The probe directory exists in no host tree, so a missed redirect fails instead of writing."""
+        script = tmp_path / "probe.sh"
+        script.write_text(
+            "sudo truncate -s 0 /etc/imago-sandbox-probe/keep.id\n"
+            "sudo find /etc/imago-sandbox-probe -maxdepth 1 -type f -name '*.sources' -delete\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        sandbox = MockSandbox(tmp_path / "sandbox")
+        probe = sandbox.sandbox_root / "etc/imago-sandbox-probe"
+        probe.mkdir(parents=True)
+        (probe / "stale.sources").write_text("pool\n", encoding="utf-8")
+        (probe / "keep.id").write_text("id\n", encoding="utf-8")
+
+        res = sandbox.run_script(script)
+
+        assert res.returncode == 0, res.stderr
+        assert sorted(entry.name for entry in probe.iterdir()) == ["keep.id"]
+        assert (probe / "keep.id").read_bytes() == b""
+
+    def test_sandbox_delete_and_truncate_preserve_host_canary(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, require_bash
+    ) -> None:
+        """Canary under tmp_path catches unredirected /etc find/truncate without touching real /etc."""
+        host_canary = tmp_path / "host-canary"
+        host_canary.mkdir()
+        host_file = host_canary / "canary.conf"
+        host_file.write_bytes(b"host-canary\n")
+
+        # sandbox_path passes tmp_path through by design (for mktemp), so PATH wrappers map any
+        # unredirected /etc/imago-sandbox-canary call to host_canary instead of real /etc.
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        for tool in ("find", "truncate"):
+            wrapper = bin_dir / tool
+            wrapper.write_text(
+                "#!/usr/bin/env bash\n"
+                "args=()\n"
+                'for arg in "$@"; do\n'
+                '  case "$arg" in\n'
+                '    /etc/imago-sandbox-canary*) args+=("${MOCK_CANARY_DIR}${arg#/etc/imago-sandbox-canary}") ;;\n'
+                '    *) args+=("$arg") ;;\n'
+                "  esac\n"
+                "done\n"
+                f'PATH="${{PATH#*:}}" exec {tool} "${{args[@]}}"\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+            wrapper.chmod(0o755)
+        monkeypatch.setenv("PATH", str(bin_dir), prepend=os.pathsep)
+        monkeypatch.setenv("MOCK_CANARY_DIR", host_canary.as_posix())
+
+        sandbox = MockSandbox(tmp_path / "sandbox")
+        sandbox_dir = sandbox.sandbox_root / "etc/imago-sandbox-canary"
+        sandbox_dir.mkdir(parents=True)
+        sandbox_file = sandbox_dir / "canary.conf"
+        sandbox_file.write_bytes(b"sandbox-copy\n")
+
+        truncate_probe = tmp_path / "truncate-probe.sh"
+        truncate_probe.write_text("sudo truncate -s 0 /etc/imago-sandbox-canary/canary.conf\n", encoding="utf-8")
+        res_trunc = sandbox.run_script(truncate_probe)
+        assert res_trunc.returncode == 0, res_trunc.stderr
+        assert sandbox_file.read_bytes() == b""
+        assert host_file.read_bytes() == b"host-canary\n"
+
+        delete_probe = tmp_path / "delete-probe.sh"
+        delete_probe.write_text(
+            "sudo find /etc/imago-sandbox-canary -maxdepth 1 -type f -name 'canary.conf' -delete\n",
+            encoding="utf-8",
+        )
+        res_del = sandbox.run_script(delete_probe)
+        assert res_del.returncode == 0, res_del.stderr
+        assert not sandbox_file.exists()
+        assert host_file.read_bytes() == b"host-canary\n"
+
+    @pytest.mark.skipif(not hasattr(os, "killpg"), reason="POSIX process-group signal requires os.killpg")
+    def test_sandbox_timeout_kills_child_processes(self, tmp_path: Path, require_bash) -> None:
+        """On timeout the sandbox signals the whole session so background children do not survive."""
+        pid_file = tmp_path / "child.pid"
+        script = tmp_path / "blocking.sh"
+        script.write_text(
+            f'sleep 30 &\nchild=$!\nprintf "%s\\n" "$child" > "{pid_file.as_posix()}"\nwait "$child"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        sandbox = MockSandbox(tmp_path / "sandbox")
+        child_pid: int | None = None
+        try:
+            # A loaded host can need longer than the first bound to start the child at all.
+            for bound in (3, 20):
+                with pytest.raises(subprocess.TimeoutExpired):
+                    sandbox.run_script(script, timeout=bound)
+                if pid_file.is_file() and pid_file.read_text(encoding="utf-8").strip():
+                    break
+            child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            gone = False
+            for _ in range(50):
+                try:
+                    os.kill(child_pid, 0)
+                except ProcessLookupError:
+                    gone = True
+                    break
+                time.sleep(0.05)
+            assert gone, f"child pid {child_pid} survived sandbox timeout"
+        finally:
+            if child_pid is not None and child_pid > 1:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(child_pid, signal.SIGKILL)
+
+    def test_win32_kill_process_group_runs_taskkill_before_process_kill(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """On Windows taskkill /T /F /PID runs with captured output and a 10s bound before process.kill()."""
+        events: list[object] = []
+
+        def record_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            events.append(("run", cmd, kwargs))
+            return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+        monkeypatch.setattr(mock_runner.sys, "platform", "win32")
+        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
+        monkeypatch.setattr(mock_runner.subprocess, "run", record_run)
+
+        assert mock_runner._kill_process_group(_FakeProcess(4321, events)) is False  # type: ignore[arg-type]
+        assert events == [
+            (
+                "run",
+                ["taskkill", "/T", "/F", "/PID", "4321"],
+                {"capture_output": True, "check": False, "timeout": 10},
+            ),
+            "process.kill",
+        ]
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            pytest.param(FileNotFoundError("taskkill missing"), id="missing"),
+            pytest.param(subprocess.TimeoutExpired(cmd=["taskkill"], timeout=10), id="timeout"),
+        ],
+    )
+    def test_win32_kill_process_group_kills_process_when_taskkill_errors(
+        self, monkeypatch: pytest.MonkeyPatch, failure: BaseException
+    ) -> None:
+        """Missing or timed-out taskkill on Windows is suppressed and still ends in process.kill()."""
+        events: list[object] = []
+
+        def failing_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            events.append(("run", cmd))
+            raise failure
+
+        monkeypatch.setattr(mock_runner.sys, "platform", "win32")
+        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
+        monkeypatch.setattr(mock_runner.subprocess, "run", failing_run)
+
+        assert mock_runner._kill_process_group(_FakeProcess(4321, events)) is False  # type: ignore[arg-type]
+        assert events == [("run", ["taskkill", "/T", "/F", "/PID", "4321"]), "process.kill"]
+
+    @pytest.mark.parametrize(
+        "bad_pid",
+        [
+            pytest.param(1, id="pid-1"),
+            pytest.param(0, id="pid-0"),
+            pytest.param(-1, id="pid-neg1"),
+            pytest.param(True, id="bool-true"),
+        ],
+    )
+    def test_win32_kill_process_group_refuses_unsafe_pids(
+        self, monkeypatch: pytest.MonkeyPatch, bad_pid: object
+    ) -> None:
+        """PIDs 1, 0 and -1 (and booleans) on Windows never reach taskkill and still call process.kill()."""
+        events: list[object] = []
+        monkeypatch.setattr(mock_runner.sys, "platform", "win32")
+        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
+        monkeypatch.setattr(mock_runner.subprocess, "run", lambda *a, **kw: events.append(("run", a, kw)))
+
+        assert mock_runner._kill_process_group(_FakeProcess(bad_pid, events)) is False  # type: ignore[arg-type]
+        assert events == ["process.kill"]
+
+    @pytest.mark.skipif(not hasattr(os, "killpg"), reason="POSIX process-group signal requires os.killpg")
+    def test_linux_kill_process_group_never_calls_taskkill(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """On Linux taskkill never runs, whether os.killpg signals a group or falls back to process.kill()."""
+        events: list[object] = []
+        monkeypatch.setattr(mock_runner.sys, "platform", "linux")
+        monkeypatch.setattr(mock_runner.subprocess, "run", lambda *a, **kw: events.append(("run", a, kw)))
+        monkeypatch.setattr(mock_runner.os, "getpgrp", lambda: 9999, raising=False)
+        monkeypatch.setattr(
+            mock_runner.os, "killpg", lambda pgid, sig: events.append(("killpg", pgid, sig)), raising=False
+        )
+
+        assert mock_runner._kill_process_group(_FakeProcess(4321, events)) is True  # type: ignore[arg-type]
+        assert events == [("killpg", 4321, signal.SIGKILL)]
+
+        events.clear()
+        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
+        assert mock_runner._kill_process_group(_FakeProcess(4321, events)) is False  # type: ignore[arg-type]
+        assert events == ["process.kill"]
+
+    def test_netboot_without_a_kernel_stops_before_dracut(self, tmp_path: Path, require_bash) -> None:
+        sandbox = MockSandbox(tmp_path)
+        modules = sandbox.sandbox_root / "lib/modules"
+        for kernel in modules.iterdir():
+            kernel.rmdir()
+        res = sandbox.run_script(PROVISIONERS_DIR / "80-netboot-initrd.sh")
+        assert res.returncode != 0
+        assert "no kernel under /lib/modules" in res.stderr
+        assert not res.has_command("dracut")
 
     @pytest.mark.parametrize(
         "listing",
@@ -355,7 +708,7 @@ class TestProvisionersExecution:
         cfg_dir.mkdir(parents=True, exist_ok=True)
         (cfg_dir / "common.yaml").write_text("schemaVersion: 2.0.0\n", encoding="utf-8")
 
-        res = sandbox.run_script(script, env_vars={"CST_VERSION": "1.22.1", "FLAVOR": "base-generic"})
+        res = sandbox.run_script(script, env_vars={**CST_ENV, "FLAVOR": "base-generic"})
         assert res.returncode == 0, f"Script failed with stderr: {res.stderr}"
 
         curl_cmds = res.find_commands("curl")
@@ -385,7 +738,7 @@ class TestProvisionersExecution:
 
         res = sandbox.run_script(
             script,
-            env_vars={"CST_VERSION": "1.22.1", "FLAVOR": "base-generic", "MOCK_MISMATCH_SHA": "1"},
+            env_vars={**CST_ENV, "FLAVOR": "base-generic", "MOCK_MISMATCH_SHA": "1"},
         )
         assert res.returncode != 0
         assert "Checksum verification failed" in res.stderr
@@ -402,7 +755,7 @@ class TestProvisionersExecution:
 
         res = sandbox.run_script(
             script,
-            env_vars={"CST_VERSION": "1.22.1", "FLAVOR": "base-generic", "MOCK_CST_MISSING_LINE": "1"},
+            env_vars={**CST_ENV, "FLAVOR": "base-generic", "MOCK_CST_MISSING_LINE": "1"},
         )
         assert res.returncode != 0
         assert "Asset container-structure-test-linux-amd64 not found in checksums.txt" in res.stderr
@@ -419,7 +772,7 @@ class TestProvisionersExecution:
 
         res = sandbox.run_script(
             script,
-            env_vars={"CST_VERSION": "1.22.1", "FLAVOR": "base-generic", "MOCK_CST_FAIL": "assertion-failed"},
+            env_vars={**CST_ENV, "FLAVOR": "base-generic", "MOCK_CST_FAIL": "assertion-failed"},
         )
         assert res.returncode != 0
         assert "Container structure tests failed for flavor 'base-generic'" in res.stderr
@@ -429,7 +782,7 @@ class TestProvisionersExecution:
         sandbox = MockSandbox(tmp_path, arch="mips64")
         script = PROVISIONERS_DIR / "98-structure-test.sh"
 
-        res = sandbox.run_script(script, env_vars={"CST_VERSION": "1.22.1", "FLAVOR": "base-generic"})
+        res = sandbox.run_script(script, env_vars={**CST_ENV, "FLAVOR": "base-generic"})
         assert res.returncode != 0
         assert "Unsupported architecture" in res.stderr
 
@@ -447,7 +800,7 @@ class TestProvisionersExecution:
         (marker_k8s / "stargz-snapshotter.service").touch()
 
         script = PROVISIONERS_DIR / "98-structure-test.sh"
-        res_k8s = sandbox_k8s.run_script(script, env_vars={"CST_VERSION": "1.22.1", "FLAVOR": "k8s-node-generic"})
+        res_k8s = sandbox_k8s.run_script(script, env_vars={**CST_ENV, "FLAVOR": "k8s-node-generic"})
         assert res_k8s.returncode == 0, f"k8s selection failed: {res_k8s.stderr}"
         cst_cmds_k8s = res_k8s.find_commands("container-structure-test")
         assert len(cst_cmds_k8s) == 1
@@ -464,7 +817,7 @@ class TestProvisionersExecution:
 
         res_enroot = sandbox_enroot.run_script(
             script,
-            env_vars={"CST_VERSION": "1.22.1", "FLAVOR": "ai-infer-nvidia", "MOCK_HAS_ENROOT": "1"},
+            env_vars={**CST_ENV, "FLAVOR": "ai-infer-nvidia", "MOCK_HAS_ENROOT": "1"},
         )
         assert res_enroot.returncode == 0, f"enroot selection failed: {res_enroot.stderr}"
         cst_cmds_enroot = res_enroot.find_commands("container-structure-test")
@@ -481,7 +834,7 @@ class TestProvisionersExecution:
         res_no_cst = sandbox.run_script(script, env_vars={"CST_VERSION": "", "FLAVOR": "base-generic"})
         assert res_no_cst.returncode != 0
 
-        res_no_flv = sandbox.run_script(script, env_vars={"CST_VERSION": "1.22.1", "FLAVOR": ""})
+        res_no_flv = sandbox.run_script(script, env_vars={**CST_ENV, "FLAVOR": ""})
         assert res_no_flv.returncode != 0
 
 
@@ -504,14 +857,16 @@ class TestProvisionersFailClosed:
         self, tmp_path: Path, require_bash, script_name: str, failing_command: str
     ) -> None:
         sandbox = MockSandbox(tmp_path)
-        res = sandbox.run_script(PROVISIONERS_DIR / script_name, env_vars={**ROCM_ENV, "MOCK_FAIL": failing_command})
+        res = sandbox.run_script(
+            PROVISIONERS_DIR / script_name, env_vars={**ROCM_ENV, **DOCKER_ENV, "MOCK_FAIL": failing_command}
+        )
         assert res.returncode != 0, f"{script_name} ignored a failed {failing_command}"
         assert res.has_command(failing_command), f"{failing_command} was never reached"
 
     def test_group_membership_is_requested(self, tmp_path: Path, require_bash) -> None:
         """The mocked usermod records the call, so it never reaches the host's real usermod."""
         sandbox = MockSandbox(tmp_path)
-        res = sandbox.run_script(PROVISIONERS_DIR / "40-docker-runtime.sh")
+        res = sandbox.run_script(PROVISIONERS_DIR / "40-docker-runtime.sh", env_vars=DOCKER_ENV)
         assert res.returncode == 0, f"Script failed with stderr: {res.stderr}"
         assert "usermod -aG docker ubuntu" in res.commands_log
 

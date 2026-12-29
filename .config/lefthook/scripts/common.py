@@ -1,29 +1,142 @@
 """Bounded process execution and isolated Git snapshots for local checks."""
 
 import contextlib
-import math
 import os
-import selectors
-import signal
-import subprocess
+import shutil
+import stat
+import sys
 import tempfile
 import threading
 import time
 from pathlib import Path
 
+from common_gitenv import (
+    MAX_PROCESS_ENV_ENTRIES,
+    TRANSIENT_GIT_CONFIG_KEYS,
+    TRANSIENT_GIT_CONFIG_PREFIXES,
+    clean_env,
+    index_env,
+)
+from common_process import (
+    KILL_REAP_TIMEOUT,
+    KILL_TREE_TIMEOUT,
+    MANAGED_PROCESS_ENV,
+    PIPE_THREADS,
+    READER_JOIN_TIMEOUT,
+    STOP_GRACE,
+    STOP_POLL,
+    TASKKILL_NOT_FOUND,
+    ProcessResult,
+    git,
+    run,
+    run_bounded,
+    stop_process_group,
+)
+from common_session import (
+    CHECKPOINT_GRACE,
+    LIST_ATTEMPTS,
+    LIST_PAUSE,
+    MAX_ACTION_LENGTH,
+    MAX_CHECKPOINT_ACTIONS,
+    MAX_EXTRACT_NODES,
+    MAX_RECORD_BYTES,
+    MAX_WORKTREES,
+    PENDING_PREFIX,
+    PROBE_PREFIX,
+    SESSION_ENV,
+    SESSION_GIT_GRACE,
+    SESSION_GIT_OUTPUT,
+    SESSION_GIT_TIMEOUT,
+    SESSION_INPUT_LIMIT,
+    WorktreeListing,
+    _write_session_record,
+    extract_session_id,
+    list_for_other_checkout,
+    listed_worktrees,
+    paths,
+    prepare_checkpoint_session,
+    record_tool_worktrees,
+    resolved_relative_to,
+    session_hash_for,
+    session_worktrees,
+)
+from common_tools import (
+    LEFTHOOK,
+    LEFTHOOK_MODULE,
+    TOOL_RESTORES,
+    HookError,
+    missing_tool_line,
+    require_tool,
+)
 
-class HookError(Exception):
-    """An actionable local gate failure."""
+__all__ = [
+    "CHECKPOINT_GRACE",
+    "GIT_FATAL",
+    "KILL_REAP_TIMEOUT",
+    "KILL_TREE_TIMEOUT",
+    "LEFTHOOK",
+    "LEFTHOOK_MODULE",
+    "LIST_ATTEMPTS",
+    "LIST_PAUSE",
+    "MANAGED_PROCESS_ENV",
+    "MAX_ACTION_LENGTH",
+    "MAX_CHECKPOINT_ACTIONS",
+    "MAX_EXTRACT_NODES",
+    "MAX_PROCESS_ENV_ENTRIES",
+    "MAX_RECORD_BYTES",
+    "MAX_SNAPSHOT_REFS",
+    "MAX_STALE_SNAPSHOTS",
+    "MAX_WORKTREES",
+    "PENDING_PREFIX",
+    "PIPE_THREADS",
+    "PROBE_PREFIX",
+    "READER_JOIN_TIMEOUT",
+    "SESSION_ENV",
+    "SESSION_GIT_GRACE",
+    "SESSION_GIT_OUTPUT",
+    "SESSION_GIT_TIMEOUT",
+    "SESSION_INPUT_LIMIT",
+    "SNAPSHOT_CLONE",
+    "SNAPSHOT_GIT_CONFIG",
+    "SNAPSHOT_PREFIX",
+    "SNAPSHOT_STALE_S",
+    "STOP_GRACE",
+    "STOP_POLL",
+    "TASKKILL_NOT_FOUND",
+    "TOOL_RESTORES",
+    "TRANSIENT_GIT_CONFIG_KEYS",
+    "TRANSIENT_GIT_CONFIG_PREFIXES",
+    "HookBudget",
+    "HookError",
+    "ProcessResult",
+    "WorktreeListing",
+    "_write_session_record",
+    "changed",
+    "clean_env",
+    "extract_session_id",
+    "git",
+    "index_env",
+    "list_for_other_checkout",
+    "listed_worktrees",
+    "missing_tool_line",
+    "paths",
+    "prepare_checkpoint_session",
+    "present_files",
+    "record_tool_worktrees",
+    "refuse_after",
+    "require_tool",
+    "resolved_relative_to",
+    "run",
+    "run_bounded",
+    "session_hash_for",
+    "session_root",
+    "session_worktrees",
+    "snapshot",
+    "stop_process_group",
+    "sweep_stale_snapshots",
+    "unresolved_relative_to",
+]
 
-
-KILL_TREE_TIMEOUT = 10
-# The praetor CLI runs each git or go command in a process group of its own. Asked to stop by a
-# catchable signal, it forwards that signal to each command's group, waits up to its
-# util.CommandWaitDelay (5 s) for them, and kills the rest
-# (internal/util/command_interrupt_unix.go). STOP_GRACE outlasts that before the whole
-# group is killed.
-STOP_GRACE = 10
-STOP_POLL = 0.05
 SNAPSHOT_GIT_CONFIG = ("-c", "core.autocrlf=false")
 # A commit snapshot clones without checkout or hardlinks; the source keeps a remote name of
 # its own so the adopter's origin can be restored under "origin".
@@ -36,342 +149,8 @@ SNAPSHOT_CLONE = (
     "--origin",
     "praetor-snapshot",
 )
-# The operating system already bounds a process environment, but the hook applies a lower
-# deterministic ceiling before scanning it. Git propagates command-line `-c` values to hooks
-# through GIT_CONFIG_COUNT plus indexed key/value variables or through GIT_CONFIG_PARAMETERS.
-# Those settings select the outer push transport; they are not policy for nested fixture
-# repositories and must not cross the isolated gate boundary.
-MAX_PROCESS_ENV_ENTRIES = 4096
-# One `git rev-parse` per checkout identity: two absolute paths, answered from local metadata.
-# Both calls run inside a native hook's budget (see HookBudget), so each is capped low and
-# stopped with a short grace: nothing they start holds a lock that needs time to release.
-SESSION_GIT_TIMEOUT = 2
-SESSION_GIT_GRACE = 0.5
-SESSION_GIT_OUTPUT = 16 * 1024
 # Git exits 128 from die(): no repository it can open from that directory.
 GIT_FATAL = 128
-TRANSIENT_GIT_CONFIG_KEYS = ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")
-TRANSIENT_GIT_CONFIG_PREFIXES = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
-MANAGED_PROCESS_ENV = {
-    "CI": "true",
-    "GOFLAGS": "-mod=readonly",
-    "GOWORK": "off",
-    "PYTHONDONTWRITEBYTECODE": "1",
-}
-
-
-def _kill_bounded(process, sig=signal.SIGTERM, grace=None):
-    """Stop a bounded child and everything it started.
-
-    ``run`` and ``run_bounded`` start children with ``start_new_session=True``, so on POSIX the
-    whole process group is stopped -- a bounded command that forks must not leave orphans behind.
-    ``stop_process_group`` asks it with ``sig`` first and kills it only after ``STOP_GRACE``.
-    That call is POSIX-only: on Windows ``os.killpg`` does not exist, and the timeout path
-    raised ``AttributeError`` instead of reporting that a process had exceeded its bound. The
-    failure therefore appeared only when a gate was already failing, which is the worst time to
-    lose the reason.
-
-    Windows has no process group to signal, and ``Popen.kill`` terminates the direct child
-    alone, so a grandchild outlived its bound and the timeout test observed it writing its
-    marker after the parent had been killed (#135). ``taskkill /F /T`` walks descendants by
-    parent process id, which is the platform's own answer to the same question, and the direct
-    kill stays as the floor for the case where it cannot run.
-
-    Both callers share this one function, so neither grows its own copy. ``grace`` bounds the
-    wait for the group, or for the tree killer, in place of ``STOP_GRACE`` and
-    ``KILL_TREE_TIMEOUT``.
-    """
-    try:
-        if hasattr(os, "killpg"):
-            stop_process_group(process, sig, grace)
-        else:
-            _kill_process_tree(process, KILL_TREE_TIMEOUT if grace is None else grace)
-    except (ProcessLookupError, PermissionError):
-        pass  # The process or group already exited.
-
-
-def stop_process_group(process, sig=signal.SIGTERM, grace=None):
-    """Ask the process group ``process`` leads to stop with ``sig``; kill it after ``grace``.
-
-    SIGKILL on the group of a praetor CLI ends the CLI, which cannot catch it, and misses the
-    commands it runs in process groups of their own: they run on, with git's index lock held. A
-    catchable signal lets the CLI forward it, so git removes its locks and the CLI waits for its
-    commands before it exits. The group is killed once ``process`` and every other member have
-    not exited within ``grace``, or at once when the wait itself is interrupted (a second
-    Ctrl-C). ``grace`` defaults to ``STOP_GRACE``. POSIX-only.
-    """
-    if not _signal_group(process.pid, sig):
-        return
-    try:
-        stopped = _await_group_exit(process, STOP_GRACE if grace is None else grace)
-    except BaseException:
-        _signal_group(process.pid, signal.SIGKILL)
-        raise
-    if not stopped:
-        _signal_group(process.pid, signal.SIGKILL)
-
-
-def _signal_group(pgid, sig):
-    """Send ``sig`` to group ``pgid``; False once no process of ours is left in it."""
-    if (
-        not isinstance(pgid, int)
-        or isinstance(pgid, bool)
-        or pgid <= 1
-        or pgid == os.getpgrp()
-    ):
-        return False
-    try:
-        os.killpg(pgid, sig)
-    except (ProcessLookupError, PermissionError):
-        return False
-    return True
-
-
-def _await_group_exit(process, grace):
-    """Wait up to ``grace`` seconds for ``process`` and the rest of its group to exit.
-
-    The group outlives ``process`` when ``process`` is ``go run`` and the CLI it started is
-    still stopping its commands. ``process`` is reaped here; other members are reaped by the
-    process they are reparented to.
-    """
-    deadline = time.monotonic() + grace
-    for _ in range(math.ceil(grace / STOP_POLL) + 1):
-        if process.poll() is not None and not _signal_group(process.pid, 0):
-            return True
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return False
-        time.sleep(min(STOP_POLL, remaining))
-    return False
-
-
-def _kill_process_tree(process, timeout=KILL_TREE_TIMEOUT):
-    """Kill a child and its descendants where no process group exists to signal."""
-    try:
-        subprocess.run(
-            ["taskkill", "/F", "/T", "/PID", str(process.pid)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=timeout,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        pass  # No tree killer on this host; the direct kill below is what remains.
-    process.kill()
-
-
-def _stop_bounded(process, grace=None):
-    """Stop a bounded child and reap it; with ``grace``, each of the two waits takes at most that.
-
-    A stop therefore adds at most ``2 * grace`` seconds to the timeout that triggered it, which
-    is what a native hook's budget reserves for it.
-    """
-    _kill_bounded(process, grace=grace)
-    process.wait(timeout=5 if grace is None else grace)
-
-
-class _SharedBound:
-    """Output two reader threads collect under one byte limit."""
-
-    def __init__(self, maximum):
-        self.maximum = maximum
-        self.output = {"stdout": bytearray(), "stderr": bytearray()}
-        self.total = 0
-        self.exceeded = False
-        self.finished = 0
-        self.changed = threading.Condition()
-
-    def add(self, key, chunk):
-        """Record a chunk; False once the limit is passed and reading must stop."""
-        with self.changed:
-            self.total += len(chunk)
-            if self.total > self.maximum:
-                self.exceeded = True
-                self.changed.notify_all()
-                return False
-            self.output[key].extend(chunk)
-            return True
-
-    def finish(self):
-        with self.changed:
-            self.finished += 1
-            self.changed.notify_all()
-
-
-def _drain(stream, key, bound):
-    # Every read consumes at least one byte or observes EOF, so maximum + 2 reads is enough.
-    try:
-        for _ in range(bound.maximum + 2):
-            chunk = os.read(stream.fileno(), min(65536, bound.maximum + 1))
-            if not chunk or not bound.add(key, chunk):
-                return
-    except OSError:
-        return  # The pipe closed because the process was stopped.
-    finally:
-        bound.finish()
-
-
-def _bounded_output_threaded(process, timeout, maximum):
-    """Collect bounded output where select() cannot wait on pipes.
-
-    On Windows ``selectors`` accepts only sockets, so registering a child's pipes raised
-    ``OSError`` and every bounded command failed before it produced a byte -- including each git
-    call the checkpoint planner makes. Each pipe is drained by its own thread instead, under the
-    same shared byte limit and deadline; a reader never blocks the process on a full pipe, and a
-    limit or deadline breach is raised for the caller to stop the process, as on POSIX.
-    """
-    deadline = time.monotonic() + timeout
-    bound = _SharedBound(maximum)
-    for stream, key in ((process.stdout, "stdout"), (process.stderr, "stderr")):
-        threading.Thread(target=_drain, args=(stream, key, bound), daemon=True).start()
-    with bound.changed:
-        done = bound.changed.wait_for(
-            lambda: bound.exceeded or bound.finished == 2,
-            timeout=max(0.0, deadline - time.monotonic()),
-        )
-        if bound.exceeded:
-            raise HookError("checkpoint command output exceeded its byte limit")
-        if not done:
-            raise HookError("checkpoint command timed out")
-    process.wait(timeout=max(0.001, deadline - time.monotonic()))
-    return bytes(bound.output["stdout"])
-
-
-def _bounded_output(process, timeout, maximum):
-    if os.name == "nt":
-        return _bounded_output_threaded(process, timeout, maximum)
-    deadline = time.monotonic() + timeout
-    output = {"stdout": bytearray(), "stderr": bytearray()}
-    total = 0
-    with selectors.DefaultSelector() as selector:
-        selector.register(process.stdout, selectors.EVENT_READ, "stdout")
-        selector.register(process.stderr, selectors.EVENT_READ, "stderr")
-        # Every iteration either consumes a byte, observes EOF, or waits to deadline.
-        for _ in range(maximum + 3):
-            if not selector.get_map():
-                process.wait(timeout=max(0.001, deadline - time.monotonic()))
-                return bytes(output["stdout"])
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise HookError("checkpoint command timed out")
-            events = selector.select(remaining)
-            if not events:
-                raise HookError("checkpoint command timed out")
-            for key, _mask in events:
-                chunk = os.read(key.fileobj.fileno(), min(65536, maximum - total + 1))
-                if not chunk:
-                    selector.unregister(key.fileobj)
-                    continue
-                total += len(chunk)
-                if total > maximum:
-                    raise HookError("checkpoint command output exceeded its byte limit")
-                output[key.data].extend(chunk)
-    raise HookError("checkpoint command exceeded its read bound")
-
-
-def _spawn_bounded(args, cwd, env):
-    """Start args in a session of its own, stdin closed and both streams piped."""
-    return subprocess.Popen(
-        args,
-        cwd=cwd,
-        env=env,
-        start_new_session=True,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-
-
-def run_bounded(
-    args,
-    cwd=None,
-    *,
-    timeout=10,
-    max_output=1024 * 1024,
-    env=None,
-    allowed=(0,),
-    grace=None,
-):
-    """Bound both streams during capture; never copy credential-bearing diagnostics.
-
-    ``grace`` bounds the stop of a child that overran (see ``_stop_bounded``); by default the
-    child gets ``STOP_GRACE`` to release what it holds.
-    """
-    if not 0 < timeout <= 60 or not 0 < max_output <= 1024 * 1024:
-        raise HookError("invalid checkpoint process bounds")
-    try:
-        with _spawn_bounded(args, cwd, env) as process:
-            try:
-                stdout = _bounded_output(process, timeout, max_output)
-            except BaseException:
-                _stop_bounded(process, grace)
-                raise
-            if process.returncode not in allowed:
-                raise HookError(
-                    f"{args[0]} exited {process.returncode}; checkpoint unverified"
-                )
-            return stdout
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise HookError(
-            f"{args[0]} checkpoint process failed ({type(error).__name__})"
-        ) from error
-
-
-def run(
-    args, cwd=None, *, data=None, timeout=180, capture=True, env=None, allowed=(0,)
-):
-    """Execute argv without a shell; preserve failures and bound every process."""
-    settings = dict(os.environ if env is None else env)
-    settings["PYTHONDONTWRITEBYTECODE"] = MANAGED_PROCESS_ENV["PYTHONDONTWRITEBYTECODE"]
-    try:
-        with subprocess.Popen(
-            args,
-            cwd=cwd,
-            env=settings,
-            start_new_session=True,
-            stdin=subprocess.PIPE if data is not None else None,
-            stdout=subprocess.PIPE if capture else None,
-            stderr=subprocess.PIPE if capture else None,
-        ) as process:
-            try:
-                stdout, stderr = process.communicate(input=data, timeout=timeout)
-            except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
-                # Ctrl-C reached only this process: the child leads a session of its own. It
-                # gets the signal the terminal would have sent it.
-                interrupted = isinstance(error, KeyboardInterrupt)
-                _kill_bounded(process, signal.SIGINT if interrupted else signal.SIGTERM)
-                process.communicate(timeout=5)
-                raise
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise HookError(f"{args[0]}: {error}") from error
-    if process.returncode not in allowed:
-        output = (stdout or b"") + (stderr or b"")
-        raise HookError(
-            f"{' '.join(map(str, args))} exited {process.returncode}\n"
-            + output.decode(errors="replace")
-        )
-    return stdout or b""
-
-
-def git(*args, cwd=None, env=None):
-    return run(["git", *args], cwd=cwd, env=env)
-
-
-def resolved_relative_to(path, root):
-    """Return ``path`` relative to ``root``, resolving both to their real filesystem form first.
-
-    macOS presents ``/var`` and ``/tmp`` as symlinks to ``/private/var`` and ``/private/tmp``;
-    Python's own ``tempfile`` module, ``go list``'s reported package directories, and a test
-    fixture's own temp root each pick a side of that symlink independently. Comparing one
-    resolved operand against one unresolved operand with ``Path.relative_to`` then raises
-    ``ValueError`` for two paths that name the same directory. Every subpath/containment check
-    in this package shares this one resolution instead of each call site deciding for itself
-    whether to call ``Path.resolve()`` -- mirrors the Go-side collapse onto
-    ``internal/util.ResolveExistingPath`` (#282, #135); a caller that needs a custom error
-    message catches the ``ValueError`` this raises (identical to ``Path.relative_to``).
-    """
-    return Path(path).resolve().relative_to(Path(root).resolve())
 
 
 def unresolved_relative_to(path, root):
@@ -419,6 +198,7 @@ class HookBudget:
     """
 
     def __init__(self, seconds):
+        """Set the monotonic deadline shared by this hook's commands."""
         self.expires = time.monotonic() + seconds
 
     def timeout(self, cap):
@@ -441,6 +221,7 @@ def refuse_after(seconds, refuse):
     """
 
     def expire():
+        """Refuse the hook when its wall-clock watchdog expires."""
         code = refuse()
         if code is not None:
             os._exit(code)
@@ -524,62 +305,58 @@ def session_root(root, cwd, budget):
     return other[0]
 
 
-def paths(raw):
-    return [os.fsdecode(item) for item in raw.split(b"\0") if item]
-
-
 def changed(base, head="HEAD"):
+    """List paths changed between the selected Git revisions."""
     return paths(git("diff", "--name-only", "-z", "--no-renames", base, head, "--"))
 
 
-def index_env():
-    """Environment for reading the index Git hands the hook, without the caller's `-c` config.
-
-    Git names the index a commit will record through GIT_INDEX_FILE: `git commit -a` points it
-    at index.lock and `git commit <path>` at a next-index-*.lock, both of which differ from
-    .git/index while the hook runs. The pre-commit export must read that file, so only the
-    command-line configuration is removed here; GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE stay
-    exactly as Git set them. clean_env() builds on this and also drops the repository selection.
-    """
-    env = dict(os.environ)
-    if len(env) > MAX_PROCESS_ENV_ENTRIES:
-        raise HookError(
-            f"process environment exceeds {MAX_PROCESS_ENV_ENTRIES} entries"
-        )
-    # Scan a statically bounded snapshot. Removing the count and legacy aggregate disables the
-    # Git config injection; removing every indexed value also keeps transport URLs and other
-    # caller data out of descendant process environments.
-    for key in tuple(env)[:MAX_PROCESS_ENV_ENTRIES]:
-        if key in TRANSIENT_GIT_CONFIG_KEYS or key.startswith(
-            TRANSIENT_GIT_CONFIG_PREFIXES
-        ):
-            env.pop(key, None)
-    return env
+# A snapshot whose hook was killed (a timeout, a cancelled push) keeps its directory: a commit
+# snapshot holds a full clone, 0.6-0.7 GB. Before a new snapshot, the directories of this prefix
+# that this user owns and nobody touched for SNAPSHOT_STALE_S are removed; no hook runs that long.
+SNAPSHOT_PREFIX = "praetor-hook-"
+SNAPSHOT_STALE_S = 3 * 60 * 60
+MAX_STALE_SNAPSHOTS = 256
+MAX_SNAPSHOT_REFS = 4096
 
 
-def clean_env():
-    env = index_env()
-    for key in (
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_INDEX_FILE",
-        "GIT_COMMON_DIR",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    ):
-        env.pop(key, None)
-    env.update(MANAGED_PROCESS_ENV)
-    if len(env) > MAX_PROCESS_ENV_ENTRIES:
-        raise HookError(
-            f"process environment exceeds {MAX_PROCESS_ENV_ENTRIES} entries"
-        )
-    return env
+def _writable_retry(function, path, _exc):
+    """rmtree onexc: make the parent and the entry writable, then retry the removal once."""
+    for target in (os.path.dirname(path), path):
+        with contextlib.suppress(OSError):
+            os.chmod(target, os.stat(target).st_mode | stat.S_IWUSR | stat.S_IXUSR)
+    function(path)
+
+
+def sweep_stale_snapshots(root=None, now=None):
+    """Remove leaked snapshot directories in root (the temporary directory); the count removed."""
+    root = Path(root or tempfile.gettempdir())
+    now = time.time() if now is None else now
+    removed = 0
+    for entry in sorted(root.glob(SNAPSHOT_PREFIX + "*"))[:MAX_STALE_SNAPSHOTS]:
+        with contextlib.suppress(OSError):
+            info = entry.lstat()
+            if (
+                not stat.S_ISDIR(info.st_mode)
+                or now - info.st_mtime < SNAPSHOT_STALE_S
+                or (hasattr(os, "getuid") and info.st_uid != os.getuid())
+            ):
+                continue
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(entry, onexc=_writable_retry)
+            else:  # Python 3.10 and 3.11 (the hooks' floor) name the callback onerror
+                shutil.rmtree(
+                    entry, onerror=_writable_retry
+                )  # pylint: disable=deprecated-argument
+            removed += 1
+    return removed
 
 
 @contextlib.contextmanager
 def snapshot(ref=None):
-    """Export the exact index or commit; never stash, stage, or edit the source."""
-    with tempfile.TemporaryDirectory(prefix="praetor-hook-") as directory:
+    """Export the exact index or commit; never stash, stage, or edit the source. Leaked snapshots of
+    killed hooks are swept first (sweep_stale_snapshots)."""
+    sweep_stale_snapshots()
+    with tempfile.TemporaryDirectory(prefix=SNAPSHOT_PREFIX) as directory:
         dest = Path(directory)
         env = clean_env()
         if ref is None:
@@ -609,6 +386,24 @@ def _export_index(dest, env):
     run(["git", "init", "--quiet", str(dest)], env=env)
 
 
+def _snapshot_ref_updates(refs):
+    """Build one Git stdin transaction, refusing remote refs beyond the snapshot bound."""
+    entries = refs.decode().splitlines()
+    if len(entries) > MAX_SNAPSHOT_REFS:
+        raise HookError(f"origin exceeds {MAX_SNAPSHOT_REFS} remote-tracking refs")
+    updates = []
+    for line in entries[:MAX_SNAPSHOT_REFS]:
+        fields = line.split(maxsplit=2)
+        if len(fields) != 2:
+            raise HookError(
+                f"origin snapshot (limit {MAX_SNAPSHOT_REFS} remote-tracking refs): "
+                f"malformed ref line {line[:200]!r}"
+            )
+        oid, name = fields
+        updates.append(f"update {name} {oid}\n")
+    return "".join(updates).encode()
+
+
 def _export_commit(dest, ref, env):
     """Clone this repository into dest with origin and its refs, detached at ref."""
     source = git("rev-parse", "--show-toplevel", env=env).decode().strip()
@@ -627,12 +422,12 @@ def _export_commit(dest, ref, env):
         "refs/remotes/origin/",
         env=env,
     )
+    updates = _snapshot_ref_updates(refs)
     run([*SNAPSHOT_CLONE, source, str(dest)], env=env)
     if origin:
         run(["git", "remote", "add", "origin", origin], cwd=dest, env=env)
-    for line in refs.decode().splitlines():
-        oid, name = line.split()
-        run(["git", "update-ref", name, oid], cwd=dest, env=env)
+    if updates:
+        run(["git", "update-ref", "--stdin"], cwd=dest, env=env, data=updates)
     run(
         ["git", *SNAPSHOT_GIT_CONFIG, "checkout", "--quiet", "--detach", ref],
         cwd=dest,
@@ -641,6 +436,7 @@ def _export_commit(dest, ref, env):
 
 
 def present_files(directory, names):
+    """Select existing regular files while refusing changed symbolic links."""
     files = []
     for name in names:
         path = directory / name

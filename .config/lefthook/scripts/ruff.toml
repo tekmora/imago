@@ -1,0 +1,6 @@
+# Copyright 2026 Lusoris
+# `praetorctl adopt` writes the scripts of this folder, formatted at 88 columns for hosts
+# from Python 3.10 on. The rules are those of the root ruff.toml.
+extend = "../../../ruff.toml"
+target-version = "py310"
+line-length = 88

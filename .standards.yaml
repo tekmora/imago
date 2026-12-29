@@ -1,116 +1,126 @@
+---
 version: 1
 # cordanaLLM/imago canonical configuration manifest (praetor governance).
 # Target identity per the Aegis-OS connected stack contract; the GitHub
 # transfer from lusoris/lusoris-cloud-images is tracked in planning/plan.json.
 repository:
-    owner: cordanaLLM
-    name: imago
-    visibility: public
-    # Description, homepage and topics repeat what the forge carries today, so a remote sync
-    # writes none of them. Public metadata changes with the first release under the new names.
-    description: "Production-grade, hardened, hardware-accelerated cloud and bare-metal OS image forge on Ubuntu 26.04."
-    homepage: "https://cordanallm.github.io/imago/"
-    topics:
-      - bare-metal
-      - cdi
-      - cloud-images
-      - containerd
-      - cuda
-      - hardened
-      - intel-arc
-      - kubernetes
-      - openvino
-      - packer
-      - proxmox
-      - qemu
-      - rocm
-      - ubuntu-26-04
-      - unraid
-      - vllm
+  owner: cordanaLLM
+  name: imago
+  visibility: public
+  # Description, homepage and topics repeat what the forge carries today, so a remote sync
+  # writes none of them. Public metadata changes with the first release under the new names.
+  description: "Production-grade, hardened, hardware-accelerated cloud and bare-metal OS image forge on Ubuntu 26.04."
+  homepage: "https://cordanallm.github.io/imago/"
+  topics:
+    - bare-metal
+    - cdi
+    - cloud-images
+    - containerd
+    - cuda
+    - hardened
+    - intel-arc
+    - kubernetes
+    - openvino
+    - packer
+    - proxmox
+    - qemu
+    - rocm
+    - ubuntu-26-04
+    - unraid
+    - vllm
 # Ed25519 Exit-0 receipt trust anchor (praetorctl gate keygen; private key
 # outside the repository at ~/.config/praetor/receipt.key or PRAETOR_RECEIPT_KEY).
 # This is the key cordanaLLM/praetor pins, held on the signing workstation; restored
 # on 2026-10-11. It replaces b0131beef691..., which was generated on the office
 # workstation on 2026-09-15 while this key was not available there.
 receipt:
-    public_key: "213f9534a662075308e2087694985eff7590386760a19609b08437412b46e9d8"
+  public_key: "213f9534a662075308e2087694985eff7590386760a19609b08437412b46e9d8"
 # Agent clients and editors in use. The engine compiles, generates and verifies files for
 # these ids only; files of every other id are not tracked here.
 agent_clients: [claude, codex, gemini]
 editors: [universal, vscode, antigravity]
 profiles:
-    - os-image
+  - os-image
 facets:
-    - security:high
-    - agent:sandboxed
-    - docs:seo-portal
+  - security:high
+  - agent:sandboxed
+  - docs:seo-portal
 # Strictness only increases: the 60-line function bound matches docs/principles.md.
 overrides:
-    complexity:
-        max_cyclomatic: 10
-        max_cognitive: 10
-        max_func_loc: 60
-        max_statements: 30
-    branch_protection:
-        enforce_linear_history: true
-        require_signed_commits: true
-        required_approving_reviewers: 1
-        # Single maintainer today, as cordanaLLM/praetor and golusoris declare;
-        # restore independent review once a second maintainer or bot can approve.
-        review_mode: single_maintainer
-        dismiss_stale_reviews: true
-        # Declared at its live value; the forge default is the stricter one.
-        require_extra_approval_for_unattributed_changes: true
-    supply_chain:
-        slsa_level: 3
-        enforce_cosign: true
-        require_sbom: true
-    # release-please opens the release pull request with GITHUB_TOKEN (issue #45); the online
-    # audit fails when the forge withdraws the capability, before a release run can.
-    actions:
-        default_workflow_permissions: read
-        allow_create_and_approve_pull_requests: true
-    ci:
-        diff_aware_filtering: true
-        skip_heavy_gates_on_docs_or_state: true
+  complexity:
+    max_cyclomatic: 10
+    max_cognitive: 10
+    max_func_loc: 60
+    max_statements: 30
+  branch_protection:
+    enforce_linear_history: true
+    require_signed_commits: true
+    required_approving_reviewers: 1
+    # Single maintainer today, as cordanaLLM/praetor and golusoris declare;
+    # restore independent review once a second maintainer or bot can approve.
+    review_mode: single_maintainer
+    dismiss_stale_reviews: true
+    # Declared at its live value; the forge default is the stricter one.
+    require_extra_approval_for_unattributed_changes: true
+  supply_chain:
+    slsa_level: 3
+    enforce_cosign: true
+    require_sbom: true
+  # The repository and organisation both set this to false. The workflow token cannot
+  # open the release pull request. Issue #256 moves release-please to the release app.
+  actions:
+    default_workflow_permissions: read
+    allow_create_and_approve_pull_requests: false
+  ci:
+    diff_aware_filtering: true
+    skip_heavy_gates_on_docs_or_state: true
 # Framework capability demand declared towards golusoris (see .needs.yaml).
 needs:
-    required:
-        - clikit.cli
-        - mcp.server
-        - telemetry.logging
-        - time.clock
-    optional:
-        - config.yaml
-        - crypto.receipt
+  required:
+    - clikit.cli
+    - mcp.server
+    - telemetry.logging
+    - time.clock
+  optional:
+    - config.yaml
+    - crypto.receipt
 # Declared gaps (one rule, one path, a reason, an expiry). The audit prints each entry and
 # fails once it expires.
 exceptions:
-    - rule: codespell
-      path: tools/figures/player/player.js
-      category: C
-      reason: minified third-party interfig bundle
-      entered: "2026-10-25"
-      expires: "2026-11-04"
-    - rule: backlog.caps.forge_alerts
-      tool: backlog
-      category: A
-      reason: "code-scanning #12 MaintainedID (Scorecard): repository created 2026-09-09, the 90-day age check clears on 2026-12-08; Category A, interval to that date; ledger finding-security-alerts-761e8013c4-20261025-1105"
-      entered: "2026-10-25"
-      expires: "2026-12-08"
+  - rule: job-timeout
+    path: .github/workflows/required-aggregator.yml
+    category: D
+    reason: "required-checks waits up to 120 min of wall clock for queued gate checks by design (ADR-0036, tools/ci/wait_gate_checks.py OUTER_MINUTES), so its 125 min bound cannot follow the measured run time x2; category D; ledger imago-job-timeouts-20261106"
+    entered: "2026-12-28"
+    expires: "2027-04-27"
+  - rule: job-timeout
+    path: .github/workflows/release-build.yml
+    category: D
+    reason: "reusable workflow with no runs of its own, so the gate judges build-matrix statically (120 min ceiling), below its measured bound of 214 min (p95 106.7 min x2 over 37 successful release builds); category D; ledger imago-job-timeouts-20261106"
+    entered: "2026-12-28"
+    expires: "2027-04-27"
+  - rule: release-token
+    path: .github/workflows/release-please.yml
+    category: C
+    reason: "release-please still uses the workflow token; the move to the plurano-release app is written and lands with branch fix/imago-release-app28 (issue #256), which removes this entry; category C; ledger imago-bot-pr-app-token-20261113"
+    entered: "2026-12-28"
+    expires: "2027-01-07"
 register:
-    sources:
-        expected: 13
-        sha256:
-            sha256:a72d30c2f78f31cb7e8af346bf13fea115e8730d75a1222a4314133134cd0fc1
-        inputs:
-            - path: .paperclip/harness.json
-              surface: prompts
-              kind: message
-              format: json
-              selector: operating_contract.*
-            - path: .paperclip/harness.json
-              surface: prompts
-              kind: message
-              format: json
-              selector: invariants.*
+  sources:
+    expected: 13
+    sha256:
+      sha256:a72d30c2f78f31cb7e8af346bf13fea115e8730d75a1222a4314133134cd0fc1
+    inputs:
+      - path: .paperclip/harness.json
+        surface: prompts
+        kind: message
+        format: json
+        selector: operating_contract.*
+      - path: .paperclip/harness.json
+        surface: prompts
+        kind: message
+        format: json
+        selector: invariants.*
+release:
+  e2e:
+    since: 9cf37a85206c2de2924c00e459189a4ab88898b8

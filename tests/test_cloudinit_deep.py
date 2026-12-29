@@ -15,6 +15,9 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FORGE_BIN = REPO_ROOT / "bin" / "imago.exe"
 
+# `go run` compiles on a cold cache, so the bound covers a build and not only the command.
+GO_RUN_TIMEOUT_SECONDS = 300
+
 PLATFORMS = ["proxmox", "unraid", "truenas", "macos", "windows"]
 TIERS = [
     "base-generic",
@@ -49,6 +52,7 @@ class TestCloudInitDeepMatrix:
             capture_output=True,
             text=True,
             check=False,
+            timeout=GO_RUN_TIMEOUT_SECONDS,
         )
         assert res.returncode == 0, f"Failed for {platform}/{flavor}: {res.stderr}"
 
@@ -105,6 +109,7 @@ class TestCloudInitDeepMatrix:
             capture_output=True,
             text=True,
             check=False,
+            timeout=GO_RUN_TIMEOUT_SECONDS,
         )
         assert res.returncode == 0, f"Metadata generation failed: {res.stderr}"
 

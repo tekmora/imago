@@ -1,10 +1,12 @@
 # Aggregating status check. It waits for every other check on the commit and fails if
-# one did not succeed. The rule set in .github/rulesets/main.json requires it by name,
+# one did not pass. The rule set in .github/rulesets/main.json requires it by name,
 # next to the checks it also waits for.
 #
-# No check may be skipped (ADR-0027). A job with nothing to check on a pull request runs
-# its draft step and its path filter and passes; it never skips on a job condition.
-# tests/test_required_aggregator.py holds every pull request job to that shape.
+# No workflow job may be skipped (ADR-0027); only a skipped review check run of
+# CodeRabbit or Sourcery matched by app id and name is accepted (ADR-0041). A job with
+# nothing to check on a pull request runs its draft step and its path filter and passes;
+# it never skips on a job condition. tests/test_required_aggregator.py holds every pull
+# request job to that shape.
 
 name: required-aggregator
 on:
@@ -19,7 +21,7 @@ permissions:
   checks: read # read the check runs of the commit under check
 
 # A newer run for the same ref replaces the waiting one. The wait step keeps the newest
-# run per check name, so a cancelled run of an older event does not fail this one.
+# run per app and check name. A retry replaces only the same app's earlier run.
 concurrency:
   group: required-aggregator-${{ github.ref }}
   cancel-in-progress: true
@@ -46,13 +48,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Wait for every other check; each must succeed
+      - name: Wait for every other check
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REF: ${{ github.event.pull_request.head.sha || github.sha }}
           # Waits for every check except the jobs of workflows no push or pull request
           # starts (ADR-0035). A manual release-matrix run on main reports its build
-          # jobs on main's head, takes up to 240 min and outlasted this job's bound.
+          # jobs on main's head, takes up to 214 min and outlasted this job's bound.
           # tests/test_required_aggregator.py derives the excluded names from the workflows.
           KEEP_CHECKS: '^(?!(?:release / )?(?:Build Image \(|Sign the Release Checksums$)|Build, Boot, and Release Aegis OS Image$|Verify and Pin Kernel Release from nucleus$)'
         # Queue time never counts: each check runs at most 30 min from its own start,

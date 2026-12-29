@@ -28,6 +28,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 5  # floor; p95 0.78 min x2 is below it (20 successful runs, measured 2026-12-28)
     permissions:
       pages: write # publish the built site
       id-token: write # prove the run to the Pages deployment service
@@ -43,7 +44,7 @@ jobs:
           pip install --require-hashes -r .github/requirements/docs.txt
       - name: Build MkDocs Site
         run: mkdocs build --strict
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site/
       - id: deployment

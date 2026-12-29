@@ -70,11 +70,14 @@ FUZZTIME ?= 30s
 # default, which stalls a short run at zero executions per second.
 fuzz: ## Fuzz every Go fuzz target in turn, FUZZTIME each (default 30s)
 	@set -euo pipefail; \
+	duration="$(FUZZTIME)"; \
 	files="$$(git grep -lE '^func Fuzz[A-Za-z0-9_]+\(' -- '*_test.go')"; \
 	for file in $$files; do \
 		for name in $$(sed -nE 's/^func (Fuzz[A-Za-z0-9_]+)\(.*/\1/p' "$$file"); do \
-			echo "fuzz $$name in ./$$(dirname "$$file") for $(FUZZTIME)"; \
-			go test "./$$(dirname "$$file")/" -run '^$$' -fuzz "^$$name\$$" -fuzztime "$(FUZZTIME)" -fuzzminimizetime 2s; \
+			pkg="$$(dirname "$$file")"; \
+			pattern="^$$name\$$"; \
+			echo "fuzz $$name in ./$$pkg for $$duration"; \
+			go test "./$$pkg" -run '^$$' -fuzz "$$pattern" -fuzztime "$$duration" -fuzzminimizetime 2s ; \
 		done; \
 	done
 

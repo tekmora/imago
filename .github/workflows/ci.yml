@@ -19,12 +19,13 @@ env:
   PACKER_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   # Praetor engine commit the local hooks and `make verify-all` run. Read by
   # .config/lefthook/engine.sh on the workstation; no job in this workflow uses it.
-  PRAETOR_REF: 019b879ec69178570f53b97a113f67d62629e4c1
+  PRAETOR_REF: 37f99c0218c6f9587fb129c942e81e467a888ad2
 
 jobs:
   lint-packer:
     name: Packer Format & Validate
     runs-on: ubuntu-26.04
+    timeout-minutes: 5  # floor; p95 0.77 min x2 is below it (20 successful runs, measured 2026-12-28)
     steps:
       - name: Stop on a draft pull request
         if: github.event.pull_request.draft == true
@@ -70,6 +71,7 @@ jobs:
   lint-shell:
     name: ShellCheck & Shfmt Provisioners
     runs-on: ubuntu-26.04
+    timeout-minutes: 5  # floor; p95 0.22 min x2 is below it (20 successful runs, measured 2026-12-28)
     steps:
       - name: Stop on a draft pull request
         if: github.event.pull_request.draft == true
@@ -111,6 +113,7 @@ jobs:
   lint-workflows:
     name: Actionlint & Yamllint
     runs-on: ubuntu-26.04
+    timeout-minutes: 5  # floor; p95 0.57 min x2 is below it (20 successful runs, measured 2026-12-28)
     steps:
       - name: Stop on a draft pull request
         if: github.event.pull_request.draft == true
@@ -166,6 +169,7 @@ jobs:
   lint-spelling:
     name: Codespell
     runs-on: ubuntu-26.04
+    timeout-minutes: 5  # floor; p95 0.18 min x2 is below it (20 successful runs, measured 2026-12-28)
     steps:
       - name: Stop on a draft pull request
         if: github.event.pull_request.draft == true
@@ -235,6 +239,7 @@ jobs:
   test-go:
     name: Go Build & Unit Tests
     runs-on: ubuntu-26.04
+    timeout-minutes: 5  # floor; p95 0.95 min x2 is below it (20 successful runs, measured 2026-12-28)
     steps:
       - name: Stop on a draft pull request
         if: github.event.pull_request.draft == true
@@ -261,7 +266,7 @@ jobs:
         if: github.event_name == 'pull_request' && steps.filter.outputs.test-go != 'true'
         shell: bash
         run: echo "::notice title=Nothing to check::No path of filter test-go in .github/path-filters.yml changed."
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         if: github.event_name != 'pull_request' || steps.filter.outputs.test-go == 'true'
         with:
           go-version-file: go.mod
@@ -279,6 +284,7 @@ jobs:
   test-python:
     name: Pytest Verification Suite
     runs-on: ubuntu-26.04
+    timeout-minutes: 9  # p95 4.17 min x2, 20 successful runs, measured 2026-12-28
     steps:
       - name: Stop on a draft pull request
         if: github.event.pull_request.draft == true
@@ -373,6 +379,7 @@ jobs:
   docs-strict:
     name: Strict MkDocs Build
     runs-on: ubuntu-26.04
+    timeout-minutes: 5  # floor; p95 0.30 min x2 is below it (20 successful runs, measured 2026-12-28)
     steps:
       - name: Stop on a draft pull request
         if: github.event.pull_request.draft == true
@@ -413,6 +420,7 @@ jobs:
   gitleaks:
     name: Secret & Privacy Leak Scan
     runs-on: ubuntu-26.04
+    timeout-minutes: 5  # floor; p95 0.18 min x2 is below it (20 successful runs, measured 2026-12-28)
     steps:
       - name: Stop on a draft pull request
         if: github.event.pull_request.draft == true

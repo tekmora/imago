@@ -6,8 +6,10 @@ Git Bash, intercepting system commands (apt-get, systemctl, modprobe, curl, tee,
 and recording execution journals and simulated filesystem mutations.
 """
 
+import contextlib
 import os
 import shutil
+import signal
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -47,55 +49,72 @@ mock_status() {
 }
 export -f mock_status
 
+# sandbox_path maps a path below a system directory into the sandbox, present there or not,
+# so no result depends on the host's tree and no mocked command writes into it. Temporary
+# directories and every other path pass through.
+sandbox_path() {
+  case "$1" in
+    "${SANDBOX_ROOT}"* | /var/tmp/*) printf '%s' "$1" ;;
+    /boot | /boot/* | /etc | /etc/* | /lib | /lib/* | /opt | /opt/* | /run | /run/* | /sys | /sys/* | /usr | /usr/* | /var | /var/*)
+      printf '%s%s' "${SANDBOX_ROOT}" "$1"
+      ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+export -f sandbox_path
+
+# [ is a builtin of its own and never calls a function named test, so both are mocked. A
+# system path is read from the sandbox; another absolute path is read from there when present.
+sandbox_test_arg() {
+  local mapped
+  mapped="$(sandbox_path "$1")"
+  if [[ "$mapped" == "$1" && "$1" == /* && -e "${SANDBOX_ROOT}$1" ]]; then
+    mapped="${SANDBOX_ROOT}$1"
+  fi
+  printf '%s' "$mapped"
+}
+export -f sandbox_test_arg
+
 [() {
-  local arg clean
+  local arg
   local args=()
   for arg in "$@"; do
-    case "$arg" in
-      -*) args+=("$arg") ;;
-      /*)
-        if [[ -n "${SANDBOX_ROOT:-}" && "$arg" != "$SANDBOX_ROOT"* ]]; then
-          clean="${arg#/}"
-          if [[ -e "$SANDBOX_ROOT/$clean" ]]; then
-            args+=("$SANDBOX_ROOT/$clean")
-          else
-            args+=("$arg")
-          fi
-        else
-          args+=("$arg")
-        fi
-        ;;
-      *) args+=("$arg") ;;
-    esac
+    args+=("$(sandbox_test_arg "$arg")")
   done
   builtin [ "${args[@]}"
 }
 export -f [
 
 test() {
-  local arg clean
+  local arg
   local args=()
   for arg in "$@"; do
-    case "$arg" in
-      -*) args+=("$arg") ;;
-      /*)
-        if [[ -n "${SANDBOX_ROOT:-}" && "$arg" != "$SANDBOX_ROOT"* ]]; then
-          clean="${arg#/}"
-          if [[ -e "$SANDBOX_ROOT/$clean" ]]; then
-            args+=("$SANDBOX_ROOT/$clean")
-          else
-            args+=("$arg")
-          fi
-        else
-          args+=("$arg")
-        fi
-        ;;
-      *) args+=("$arg") ;;
-    esac
+    args+=("$(sandbox_test_arg "$arg")")
   done
   builtin test "${args[@]}"
 }
 export -f test
+
+# find and truncate run for real, against the sandbox copy of every system path.
+find() {
+  local arg
+  local args=()
+  for arg in "$@"; do
+    args+=("$(sandbox_path "$arg")")
+  done
+  command find "${args[@]}"
+}
+export -f find
+
+truncate() {
+  local arg
+  local args=()
+  for arg in "$@"; do
+    args+=("$(sandbox_path "$arg")")
+  done
+  command truncate "${args[@]}"
+}
+export -f truncate
 
 sudo() {
   while [[ $# -gt 0 ]]; do
@@ -292,6 +311,12 @@ modprobe() {
   mock_status modprobe
 }
 export -f modprobe
+
+nvidia-ctk() {
+  echo "nvidia-ctk $*" >> "$SANDBOX_ROOT/journal_cmds.log"
+  mock_status nvidia-ctk
+}
+export -f nvidia-ctk
 
 containerd() {
   echo "containerd $*" >> "$SANDBOX_ROOT/journal_cmds.log"
@@ -548,6 +573,43 @@ class ExecutionResult:
         return [c for c in self.commands_log if c.startswith(cmd_name + " ") or c == cmd_name]
 
 
+def _end_windows_tree(pid: int) -> None:
+    """End the process tree under pid with taskkill; a missing or slow taskkill is left to the caller's kill."""
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 1:
+        return
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, check=False, timeout=10)
+
+
+def _kill_process_group(process: subprocess.Popen[str]) -> bool:
+    """Signal the process group on POSIX when pgid > 1, or kill the process directly.
+
+    Windows has no process groups to signal, so taskkill ends the children first, while their parent still lives.
+    """
+    pgid = process.pid
+    if (
+        hasattr(os, "killpg")
+        and isinstance(pgid, int)
+        and not isinstance(pgid, bool)
+        and pgid > 1
+        and pgid != os.getpgrp()
+    ):
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(pgid, signal.SIGKILL)
+        return True
+    if sys.platform == "win32":
+        _end_windows_tree(process.pid)
+    with contextlib.suppress(OSError):
+        process.kill()
+    return False
+
+
+def _read_journal_lines(path: Path) -> list[str]:
+    if not path.exists():
+        return []
+    return [line.strip() for line in path.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
+
+
 class MockSandbox:
     def __init__(self, tmp_path: Path, arch: str = "amd64"):
         self.tmp_path = tmp_path
@@ -558,9 +620,16 @@ class MockSandbox:
 
     def setup_sandbox(self) -> None:
         self.sandbox_root.mkdir(parents=True, exist_ok=True)
+        for version in ("6.9-test", "6.10-test"):
+            (self.sandbox_root / "lib/modules" / version).mkdir(parents=True, exist_ok=True)
         self.prelude_file.write_text(_PRELUDE, encoding="utf-8", newline="\n")
 
-    def run_script(self, script_path: Path, env_vars: dict[str, str] | None = None) -> ExecutionResult:
+    def run_script(
+        self,
+        script_path: Path,
+        env_vars: dict[str, str] | None = None,
+        timeout: float = 120,
+    ) -> ExecutionResult:
         if not BASH_BIN or not BASH_BIN.exists():
             raise RuntimeError("Bash executable not found")
 
@@ -578,44 +647,36 @@ class MockSandbox:
         run_env["SANDBOX_ROOT"] = sandbox_posix
         run_env["MOCK_ARCH"] = self.arch
         run_env["BASH_ENV"] = prelude_posix
-
         if env_vars:
-            for k, v in env_vars.items():
-                run_env[k] = v
+            run_env.update(env_vars)
 
         cmd = [str(BASH_BIN), "-euo", "pipefail", script_posix]
-        proc = subprocess.run(
+        with subprocess.Popen(
             cmd,
             env=run_env,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             cwd=str(self.sandbox_root),
-            check=False,
-        )
-
-        cmds_file = self.sandbox_root / "journal_cmds.log"
-        cmds = []
-        if cmds_file.exists():
-            cmds = [
-                line.strip()
-                for line in cmds_file.read_text(encoding="utf-8", errors="replace").splitlines()
-                if line.strip()
-            ]
-
-        files_file = self.sandbox_root / "journal_files.log"
-        files = []
-        if files_file.exists():
-            files = [
-                line.strip()
-                for line in files_file.read_text(encoding="utf-8", errors="replace").splitlines()
-                if line.strip()
-            ]
+            start_new_session=hasattr(os, "killpg"),
+        ) as proc:
+            try:
+                stdout, stderr = proc.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired as exc:
+                if not _kill_process_group(proc) and sys.platform == "win32":
+                    exc.stdout, exc.stderr = proc.communicate(timeout=5)
+                else:
+                    proc.wait(timeout=5)
+                raise
+            except BaseException:
+                _kill_process_group(proc)
+                raise
 
         return ExecutionResult(
             returncode=proc.returncode,
-            stdout=proc.stdout,
-            stderr=proc.stderr,
-            commands_log=cmds,
-            files_created=files,
+            stdout=stdout,
+            stderr=stderr,
+            commands_log=_read_journal_lines(self.sandbox_root / "journal_cmds.log"),
+            files_created=_read_journal_lines(self.sandbox_root / "journal_files.log"),
             sandbox_root=self.sandbox_root,
         )

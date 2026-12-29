@@ -18,6 +18,7 @@ from tools.aegis import boot_once, check_request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOW_PATH = ROOT / ".github" / "workflows" / "aegis-build.yml"
+GIT_TIMEOUT_SECONDS = 30
 
 
 def load_workflow() -> dict:
@@ -72,6 +73,62 @@ def test_prerelease_and_no_clobber() -> None:
     assert "--clobber" not in run_text
     assert 'tag="aegis-${cid}"' in run_text or 'tag="aegis-${cid}"' in run_text
     assert '[[ "${tag}" != aegis-* ]]' in run_text
+
+
+def run_publish_step(tmp_path: pathlib.Path, ls_remote: str) -> tuple[subprocess.CompletedProcess[str], bool]:
+    """Run the publish step with stub git and gh; report whether a release was created."""
+    steps = load_workflow()["jobs"]["build"]["steps"]
+    script = next(step["run"] for step in steps if step.get("name") == "Publish Pre-Release")
+    request = tmp_path / "aegis" / "build" / "product-input.json"
+    request.parent.mkdir(parents=True)
+    request.write_text('{"correlation-id": "test-1"}', encoding="utf-8")
+    created = tmp_path / "created"
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    bodies = {
+        "git": ls_remote,
+        # `gh release view` finds no release; `gh release create` leaves a marker.
+        "gh": f'[ "$2" = create ] || exit 1\n: > "{created}"',
+    }
+    for name, body in bodies.items():
+        stub = stubs / name
+        stub.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        stub.chmod(0o755)
+    env = {
+        "PATH": f"{stubs}:/usr/bin:/bin",
+        "GITHUB_WORKSPACE": str(tmp_path),
+        "GITHUB_REPOSITORY": "example/imago",
+        "GITHUB_SHA": "0" * 40,
+    }
+    result = subprocess.run(
+        ["bash", "-c", script],
+        check=False,
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=GIT_TIMEOUT_SECONDS,
+    )
+    return result, created.exists()
+
+
+def test_publish_creates_release_when_tag_is_absent(tmp_path: pathlib.Path) -> None:
+    """A successful lookup without a tag publishes."""
+    result, created = run_publish_step(tmp_path, "exit 0")
+    assert result.returncode == 0, result.stderr
+    assert created
+
+
+@pytest.mark.parametrize(
+    "ls_remote",
+    ["exit 128", 'echo "0000 refs/tags/aegis-test-1"'],
+    ids=["lookup fails", "tag exists"],
+)
+def test_publish_stops_without_a_proven_free_tag(tmp_path: pathlib.Path, ls_remote: str) -> None:
+    """A failed remote lookup is not read as "no such tag", and an existing tag stops the step."""
+    result, created = run_publish_step(tmp_path, ls_remote)
+    assert result.returncode != 0
+    assert not created
 
 
 def test_kvm_step_fails_closed() -> None:
@@ -232,22 +289,26 @@ def test_verify_git_ancestor_positive_and_negative(tmp_path: pathlib.Path) -> No
     """Verify git merge-base --is-ancestor with a real local git repository."""
     repo = tmp_path / "repo"
     repo.mkdir()
-    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
-    subprocess.run(["git", "config", "user.name", "Tester"], cwd=repo, check=True)
-    subprocess.run(["git", "config", "user.email", "tester@example.com"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True, timeout=GIT_TIMEOUT_SECONDS
+    )
+    subprocess.run(["git", "config", "user.name", "Tester"], cwd=repo, check=True, timeout=GIT_TIMEOUT_SECONDS)
+    subprocess.run(
+        ["git", "config", "user.email", "tester@example.com"], cwd=repo, check=True, timeout=GIT_TIMEOUT_SECONDS
+    )
 
     (repo / "f1.txt").write_text("commit 1", encoding="utf-8")
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
-    subprocess.run(["git", "commit", "-m", "commit 1"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, timeout=GIT_TIMEOUT_SECONDS)
+    subprocess.run(["git", "commit", "-m", "commit 1"], cwd=repo, check=True, timeout=GIT_TIMEOUT_SECONDS)
     c1 = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True, timeout=GIT_TIMEOUT_SECONDS
     ).stdout.strip()
 
     (repo / "f2.txt").write_text("commit 2", encoding="utf-8")
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
-    subprocess.run(["git", "commit", "-m", "commit 2"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, timeout=GIT_TIMEOUT_SECONDS)
+    subprocess.run(["git", "commit", "-m", "commit 2"], cwd=repo, check=True, timeout=GIT_TIMEOUT_SECONDS)
     c2 = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True, timeout=GIT_TIMEOUT_SECONDS
     ).stdout.strip()
 
     # c1 is ancestor of c2 -> positive

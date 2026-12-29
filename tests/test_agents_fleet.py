@@ -84,6 +84,7 @@ class TestAgentsFleetIntegrity:
             capture_output=True,
             text=True,
             check=False,
+            timeout=30,
         )
         assert res_clean.returncode == 0
 
@@ -95,6 +96,7 @@ class TestAgentsFleetIntegrity:
             capture_output=True,
             text=True,
             check=False,
+            timeout=30,
         )
         assert res_leak.returncode == 1
         assert "SECURITY VIOLATION" in res_leak.stderr

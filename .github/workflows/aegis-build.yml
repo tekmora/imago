@@ -22,7 +22,9 @@ jobs:
   build:
     name: Build, Boot, and Release Aegis OS Image
     runs-on: ubuntu-26.04
-    timeout-minutes: 120
+    # One successful run (4.1 min) gives no p95; the slowest completed run took 13.3 min, when the
+    # boot step used its 600 s deadline. Bound = that slowest run x2, measured 2026-11-13.
+    timeout-minutes: 27
     permissions:
       contents: write # publish pre-release and upload assets
       id-token: write # keyless cosign OIDC signing
@@ -45,7 +47,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           check-latest: true
@@ -181,7 +183,7 @@ jobs:
             serial.log > SHA256SUMS
 
       - name: Install Cosign
-        uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Sign Checksums
         run: |
@@ -228,7 +230,8 @@ jobs:
             echo "::error::Release ${tag} already exists. Refusing duplicate publication."
             exit 1
           fi
-          if git ls-remote --tags origin "refs/tags/${tag}" | grep -q "${tag}"; then
+          remote_tag=$(git ls-remote --tags origin "refs/tags/${tag}")
+          if [[ -n "${remote_tag}" ]]; then
             echo "::error::Tag ${tag} already exists on origin. Refusing duplicate publication."
             exit 1
           fi

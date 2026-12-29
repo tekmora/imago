@@ -15,9 +15,11 @@ import http.client
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -29,15 +31,23 @@ TUNNEL_SCRIPT = REPO_ROOT / "scripts" / "tunnel_hindsight.py"
 LOCAL_CACHE_FILE = REPO_ROOT / ".workingdir" / "memory" / "hindsight-local-buffer.json"
 
 
+MCP_SUBPROCESS_TIMEOUT = 30
+MCP_REQUEST_TIMEOUT = "5"
+
+
 def call_mcp_server(request_payload: dict) -> dict:
     """Send JSON-RPC request to hindsight_mcp_server.py via stdio."""
     raw_input = json.dumps(request_payload) + "\n"
+    env = os.environ.copy()
+    env["HINDSIGHT_TIMEOUT"] = MCP_REQUEST_TIMEOUT
     proc = subprocess.run(
         [sys.executable, str(SERVER_SCRIPT)],
         input=raw_input,
         capture_output=True,
         text=True,
         check=True,
+        timeout=MCP_SUBPROCESS_TIMEOUT,
+        env=env,
     )
     return json.loads(proc.stdout.strip())
 
@@ -148,9 +158,21 @@ class TestHindsightMCP:
             capture_output=True,
             text=True,
             check=True,
+            timeout=30,
         )
         assert "--check" in proc.stdout
         assert "--port" in proc.stdout
+
+    def test_call_mcp_server_clamps_inherited_timeout(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An inherited HINDSIGHT_TIMEOUT above 30s cannot outlive the test subprocess timeout."""
+        monkeypatch.setenv("HINDSIGHT_TIMEOUT", "120")
+        req = {"jsonrpc": "2.0", "id": 99, "method": "ping"}
+        with patch.object(subprocess, "run", wraps=subprocess.run) as run_spy:
+            res = call_mcp_server(req)
+        assert res.get("id") == 99
+        passed_env = run_spy.call_args.kwargs.get("env")
+        assert passed_env is not None
+        assert 0 < int(passed_env["HINDSIGHT_TIMEOUT"]) < MCP_SUBPROCESS_TIMEOUT
 
 
 class _FailingConnection:

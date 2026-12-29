@@ -214,7 +214,7 @@ class TestGovernanceIntegrity:
         assert stale == [], f"These files still carry the former licence header: {stale}"
 
     def test_agent_directives_parity(self) -> None:
-        """Verify AGENTS.md and CLAUDE.md reference principles.md contract."""
+        """Verify AGENTS.md cites the principles.md contract and CLAUDE.md imports AGENTS.md."""
         agents_md = REPO_ROOT / "AGENTS.md"
         claude_md = REPO_ROOT / "CLAUDE.md"
         assert agents_md.exists() and claude_md.exists()
@@ -223,7 +223,7 @@ class TestGovernanceIntegrity:
         claude_content = claude_md.read_text(encoding="utf-8")
 
         assert "docs/principles.md" in agents_content, "AGENTS.md must cite docs/principles.md"
-        assert "docs/principles.md" in claude_content, "CLAUDE.md must cite docs/principles.md"
+        assert "@AGENTS.md" in claude_content.splitlines(), "CLAUDE.md must import AGENTS.md"
 
     def test_required_github_workflows_present(self) -> None:
         """Verify all mandatory GitHub Actions CI/CD workflows exist."""
@@ -337,6 +337,7 @@ class TestGovernanceIntegrity:
                 text=True,
                 cwd=str(REPO_ROOT),
                 check=False,
+                timeout=30,
             )
             assert res.stdout.startswith("100755"), "scripts/audit-repository-health.sh not executable in git"
         else:

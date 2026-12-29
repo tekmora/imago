@@ -2,8 +2,10 @@ name: release-matrix
 on:
   schedule:
     - cron: "0 2 * * 0"
-  release:
-    types: [published]
+  # release-please creates the release as a draft together with its tag (ADR-0040). A draft
+  # fires no release event, so the tag push starts the build that fills and publishes it.
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
     inputs:
       flavor:
