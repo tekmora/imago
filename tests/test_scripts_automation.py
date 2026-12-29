@@ -252,6 +252,49 @@ class TestOrchestrateFanout:
         with pytest.raises(RuntimeError, match="not a git worktree of this repository"):
             orchestrate.spawn_agent_worktree("infra", "main")
 
+    @pytest.mark.parametrize("change", ["copy", "move"])
+    def test_spawn_worktree_refuses_copied_or_moved_worktree(self, tmp_path: Path, monkeypatch, change: str):
+        """git's record still names the original path, so both folders would share one index and HEAD."""
+        _, worktrees = self._init_git_repo(tmp_path, monkeypatch)
+        original = orchestrate.spawn_agent_worktree("infra", "feat/test")
+        other = worktrees / "imago-agent-other"
+        if change == "copy":
+            shutil.copytree(original, other)
+        else:
+            original.rename(other)
+        with pytest.raises(RuntimeError, match="not a git worktree of this repository"):
+            orchestrate.spawn_agent_worktree("other", "feat/test")
+
+    def test_spawn_worktree_refuses_worktree_of_another_repository(self, tmp_path: Path, monkeypatch):
+        repo, _ = self._init_git_repo(tmp_path, monkeypatch)
+        orchestrate.spawn_agent_worktree("infra", "feat/test")
+        other = tmp_path / "other"
+        subprocess.run(["git", "clone", str(repo), str(other)], check=True, capture_output=True, timeout=30)
+        monkeypatch.setattr(orchestrate, "REPO_ROOT", other)
+        with pytest.raises(RuntimeError, match="not a git worktree of this repository"):
+            orchestrate.spawn_agent_worktree("infra", "feat/test")
+
+    def test_spawn_worktree_refuses_folder_linked_to_the_main_checkout(self, tmp_path: Path, monkeypatch):
+        repo, worktrees = self._init_git_repo(tmp_path, monkeypatch)
+        linked = worktrees / "imago-agent-infra"
+        linked.mkdir(parents=True)
+        (linked / ".git").write_text(f"gitdir: {repo / '.git'}\n", encoding="utf-8")
+        with pytest.raises(RuntimeError, match="not a git worktree of this repository"):
+            orchestrate.spawn_agent_worktree("infra", "main")
+
+    def test_spawn_worktree_refuses_the_calling_checkout(self, tmp_path: Path, monkeypatch):
+        self._init_git_repo(tmp_path, monkeypatch)
+        caller = orchestrate.spawn_agent_worktree("infra", "feat/test")
+        monkeypatch.setattr(orchestrate, "REPO_ROOT", caller)
+        with pytest.raises(RuntimeError, match="not a git worktree of this repository"):
+            orchestrate.spawn_agent_worktree("infra", "feat/test")
+
+    def test_spawn_worktree_accepts_relative_links(self, tmp_path: Path, monkeypatch):
+        repo, worktrees = self._init_git_repo(tmp_path, monkeypatch)
+        subprocess.run(["git", "config", "worktree.useRelativePaths", "true"], cwd=repo, check=True, timeout=30)
+        created = orchestrate.spawn_agent_worktree("infra", "feat/test")
+        assert orchestrate.spawn_agent_worktree("infra", "feat/test") == created
+
     def test_spawn_worktree_refuses_another_branch(self, tmp_path: Path, monkeypatch):
         self._init_git_repo(tmp_path, monkeypatch)
         orchestrate.spawn_agent_worktree("infra", "feat/test")

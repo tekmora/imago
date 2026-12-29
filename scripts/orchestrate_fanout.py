@@ -66,20 +66,34 @@ def _git_lines(cwd: Path, *args: str) -> list[str]:
     return res.stdout.splitlines() if res.returncode == 0 else []
 
 
-def _validate_existing_worktree(target_path: Path, branch_name: str) -> None:
-    """Refuse an existing path that is not this repository's finished worktree on the asked branch.
+def _worktree_admin_dir(target_path: Path) -> Path | None:
+    """Return git's record folder of the linked worktree at `target_path`, or None when it is not one.
 
-    The path is judged by what git finds in it. The list of worktrees still names a
-    path whose folder was deleted and replaced, so it is no proof.
+    The folder's `.git` file names the record folder, whose `gitdir` file names the folder
+    (gitrepository-layout). Both links must agree: a copied or moved worktree still
+    carries the original path, and would share its index and HEAD.
     """
-    query = ["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel", "--git-path", "index"]
-    own = _git_lines(REPO_ROOT, *query)
-    found = _git_lines(target_path, *query) if target_path.is_dir() and not target_path.is_symlink() else []
-    same_repository = len(own) == len(found) == 3 and own[0] == found[0]
-    if not same_repository or Path(found[1]).resolve() != target_path.resolve():
+    link = target_path / ".git"
+    common = _git_lines(REPO_ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if target_path.is_symlink() or link.is_symlink() or not link.is_file() or not common:
+        return None
+    if target_path.resolve() == REPO_ROOT.resolve():
+        return None
+    admin = (target_path / os.fsdecode(link.read_bytes()).removeprefix("gitdir:").strip()).resolve()
+    back_link = admin / "gitdir"
+    if admin.parent != Path(common[0]).resolve() / "worktrees" or not back_link.is_file():
+        return None
+    registered = admin / os.fsdecode(back_link.read_bytes()).strip()
+    return admin if registered.parent.resolve() == target_path.resolve() else None
+
+
+def _validate_existing_worktree(target_path: Path, branch_name: str) -> None:
+    """Refuse an existing path that is not this repository's finished worktree on the asked branch."""
+    admin = _worktree_admin_dir(target_path)
+    if admin is None:
         raise RuntimeError(f"Existing path is not a git worktree of this repository: {target_path}")
     # git writes the index last, so a checkout that was cut short has none. Files deleted later do not count.
-    if not Path(found[2]).is_file():
+    if not (admin / "index").is_file():
         raise RuntimeError(f"Existing worktree has an incomplete checkout (no index): {target_path}")
     current = _git_lines(target_path, "branch", "--show-current")
     if current != [branch_name]:
