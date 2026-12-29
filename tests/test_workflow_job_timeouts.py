@@ -6,6 +6,10 @@ holds a runner for six hours before the run fails. The praetor job-timeout gate 
 such jobs (`praetorctl audit`) and judges the declared value against measured durations; this
 test is the repository's own check, so the rule holds without the engine. Reusable-workflow
 calls (`uses:`) take the callee's timeouts and are skipped, as the engine skips them.
+
+The floor of 5 minutes keeps a short job's bound above a slow runner or one retried download:
+doubling a p95 of a few seconds gives 1 minute, while single successful runs of the Ruff and
+MkDocs jobs took 1.53 and 1.45 minutes (25 push runs, measured 2026-12-29).
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 PLATFORM_DEFAULT_MINUTES = 360  # GitHub's per-job default; a declared bound must be tighter
+MIN_BOUND_MINUTES = 5  # a tighter bound cancels healthy runs, see above
 MAX_JOBS_PER_WORKFLOW = 256
 
 
@@ -31,8 +36,9 @@ def timeout_findings(workflow: dict, name: str) -> list[str]:
         bound = job.get("timeout-minutes")
         if isinstance(bound, bool) or not isinstance(bound, int):
             findings.append(f"{name} job {job_id}: timeout-minutes {bound!r} is not an integer")
-        elif not 0 < bound < PLATFORM_DEFAULT_MINUTES:
-            findings.append(f"{name} job {job_id}: timeout-minutes {bound} not in 1..{PLATFORM_DEFAULT_MINUTES - 1}")
+        elif not MIN_BOUND_MINUTES <= bound < PLATFORM_DEFAULT_MINUTES:
+            allowed = f"{MIN_BOUND_MINUTES}..{PLATFORM_DEFAULT_MINUTES - 1}"
+            findings.append(f"{name} job {job_id}: timeout-minutes {bound} not in {allowed}")
     return findings
 
 
@@ -58,8 +64,12 @@ def test_every_job_declares_a_bounded_timeout(path: Path) -> None:
         ({"runs-on": "ubuntu-26.04", "timeout-minutes": None, "steps": [{"run": "true"}]}, "is not an integer"),
         ({"runs-on": "ubuntu-26.04", "timeout-minutes": "5", "steps": [{"run": "true"}]}, "is not an integer"),
         ({"runs-on": "ubuntu-26.04", "timeout-minutes": True, "steps": [{"run": "true"}]}, "is not an integer"),
-        ({"runs-on": "ubuntu-26.04", "timeout-minutes": 0, "steps": [{"run": "true"}]}, "not in 1..359"),
-        ({"runs-on": "ubuntu-26.04", "timeout-minutes": 360, "steps": [{"run": "true"}]}, "not in 1..359"),
+        ({"runs-on": "ubuntu-26.04", "timeout-minutes": 5.5, "steps": [{"run": "true"}]}, "is not an integer"),
+        ({"runs-on": "ubuntu-26.04", "timeout-minutes": "${{ vars.T }}", "steps": [{"run": "x"}]}, "is not an integer"),
+        ({"runs-on": "ubuntu-26.04", "timeout-minutes": -1, "steps": [{"run": "true"}]}, "not in 5..359"),
+        ({"runs-on": "ubuntu-26.04", "timeout-minutes": 4, "steps": [{"run": "true"}]}, "not in 5..359"),
+        ({"runs-on": "ubuntu-26.04", "timeout-minutes": 0, "steps": [{"run": "true"}]}, "not in 5..359"),
+        ({"runs-on": "ubuntu-26.04", "timeout-minutes": 360, "steps": [{"run": "true"}]}, "not in 5..359"),
     ],
 )
 def test_planted_unbounded_job_is_reported(job: dict, expected: str) -> None:
@@ -69,7 +79,7 @@ def test_planted_unbounded_job_is_reported(job: dict, expected: str) -> None:
     assert expected in findings[0]
 
 
-@pytest.mark.parametrize("bound", [1, PLATFORM_DEFAULT_MINUTES - 1])
+@pytest.mark.parametrize("bound", [MIN_BOUND_MINUTES, PLATFORM_DEFAULT_MINUTES - 1])
 def test_boundary_bounds_pass(bound: int) -> None:
     """Boundary cases: the smallest and the largest accepted bound pass."""
     job = {"runs-on": "ubuntu-26.04", "timeout-minutes": bound, "steps": [{"run": "true"}]}

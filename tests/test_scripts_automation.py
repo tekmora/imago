@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -178,16 +179,136 @@ class TestOrchestrateFanout:
         monkeypatch.setattr(orchestrate, "WORKTREES_DIR", tmp_path)
         assert orchestrate.worktree_path("docs") == tmp_path / "imago-agent-docs"
 
-    def test_spawn_worktree_already_exists(self, tmp_path: Path, monkeypatch, capsys):
-        monkeypatch.setattr(orchestrate, "WORKTREES_DIR", tmp_path)
-        role = "infra"
-        existing = tmp_path / f"imago-agent-{role}"
-        existing.mkdir(parents=True)
+    def _init_git_repo(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+        repo = tmp_path / "repo"
+        worktrees = tmp_path / "worktrees"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True, timeout=30)
+        subprocess.run(["git", "config", "user.name", "Tester"], cwd=repo, check=True, timeout=30)
+        subprocess.run(["git", "config", "user.email", "tester@example.com"], cwd=repo, check=True, timeout=30)
+        subprocess.run(["git", "config", "commit.gpgsign", "false"], cwd=repo, check=True, timeout=30)
+        (repo / "README.md").write_text("imago\n", encoding="utf-8")
+        (repo / "versions.json").write_text("{}\n", encoding="utf-8")
+        subprocess.run(["git", "add", "README.md", "versions.json"], cwd=repo, check=True, timeout=30)
+        subprocess.run(["git", "commit", "-m", "initial"], cwd=repo, check=True, capture_output=True, timeout=30)
+        monkeypatch.setattr(orchestrate, "REPO_ROOT", repo)
+        monkeypatch.setattr(orchestrate, "WORKTREES_DIR", worktrees)
+        return repo, worktrees
 
-        res = orchestrate.spawn_agent_worktree(role, "feat/test")
-        assert res == existing
-        captured = capsys.readouterr()
-        assert "already exists" in captured.out
+    def test_spawn_worktree_accepts_valid_existing_worktree(self, tmp_path: Path, monkeypatch, capsys):
+        _, worktrees = self._init_git_repo(tmp_path, monkeypatch)
+        created = orchestrate.spawn_agent_worktree("infra", "feat/test")
+        assert created == worktrees / "imago-agent-infra"
+        (created / "README.md").write_text("local edit\n", encoding="utf-8")
+        (created / "notes.txt").write_text("draft\n", encoding="utf-8")
+        (created / "versions.json").unlink()
+        capsys.readouterr()
+
+        reused = orchestrate.spawn_agent_worktree("infra", "feat/test")
+        assert reused == created
+        assert "already exists" in capsys.readouterr().out
+        assert (created / "README.md").read_text(encoding="utf-8") == "local edit\n"
+        assert (created / "notes.txt").read_text(encoding="utf-8") == "draft\n"
+
+    def test_spawn_worktree_refuses_plain_directory(self, tmp_path: Path, monkeypatch, capsys):
+        _, worktrees = self._init_git_repo(tmp_path, monkeypatch)
+        plain = worktrees / "imago-agent-infra"
+        plain.mkdir(parents=True)
+        (plain / "notes.txt").write_text("keep work\n", encoding="utf-8")
+
+        monkeypatch.setattr(sys, "argv", ["orchestrate_fanout.py", "spawn", "infra", "feat/test"])
+        with pytest.raises(SystemExit) as exc:
+            orchestrate.main()
+        assert exc.value.code == 1
+        assert str(plain) in capsys.readouterr().err
+        assert (plain / "notes.txt").read_text(encoding="utf-8") == "keep work\n"
+
+    def test_spawn_worktree_refuses_incomplete_checkout(self, tmp_path: Path, monkeypatch):
+        repo, _ = self._init_git_repo(tmp_path, monkeypatch)
+        incomplete = orchestrate.spawn_agent_worktree("infra", "feat/test")
+        # The state that a killed `git worktree add` leaves: some files, and no index yet.
+        (incomplete / "versions.json").unlink()
+        (repo / ".git" / "worktrees" / incomplete.name / "index").unlink()
+        (incomplete / "notes.txt").write_text("partial work\n", encoding="utf-8")
+
+        with pytest.raises(RuntimeError, match="incomplete checkout") as exc:
+            orchestrate.spawn_agent_worktree("infra", "feat/test")
+        assert str(incomplete) in str(exc.value)
+        assert (incomplete / "notes.txt").read_text(encoding="utf-8") == "partial work\n"
+
+    def test_spawn_worktree_refuses_foreign_repository_at_a_stale_path(self, tmp_path: Path, monkeypatch):
+        """git still lists a worktree whose folder was deleted and replaced by another repository."""
+        self._init_git_repo(tmp_path, monkeypatch)
+        stale = orchestrate.spawn_agent_worktree("infra", "feat/test")
+        shutil.rmtree(stale)
+        subprocess.run(["git", "init", "-b", "feat/test", str(stale)], check=True, capture_output=True, timeout=30)
+        with pytest.raises(RuntimeError, match="not a git worktree of this repository"):
+            orchestrate.spawn_agent_worktree("infra", "feat/test")
+
+    def test_spawn_worktree_refuses_directory_inside_the_checkout(self, tmp_path: Path, monkeypatch):
+        repo, _ = self._init_git_repo(tmp_path, monkeypatch)
+        monkeypatch.setattr(orchestrate, "WORKTREES_DIR", repo)
+        (repo / "imago-agent-infra").mkdir()
+        with pytest.raises(RuntimeError, match="not a git worktree of this repository"):
+            orchestrate.spawn_agent_worktree("infra", "main")
+
+    @pytest.mark.parametrize("change", ["copy", "move"])
+    def test_spawn_worktree_refuses_copied_or_moved_worktree(self, tmp_path: Path, monkeypatch, change: str):
+        """git's record still names the original path, so both folders would share one index and HEAD."""
+        _, worktrees = self._init_git_repo(tmp_path, monkeypatch)
+        original = orchestrate.spawn_agent_worktree("infra", "feat/test")
+        other = worktrees / "imago-agent-other"
+        if change == "copy":
+            shutil.copytree(original, other)
+        else:
+            original.rename(other)
+        with pytest.raises(RuntimeError, match="not a git worktree of this repository"):
+            orchestrate.spawn_agent_worktree("other", "feat/test")
+
+    def test_spawn_worktree_refuses_worktree_of_another_repository(self, tmp_path: Path, monkeypatch):
+        repo, _ = self._init_git_repo(tmp_path, monkeypatch)
+        orchestrate.spawn_agent_worktree("infra", "feat/test")
+        other = tmp_path / "other"
+        subprocess.run(["git", "clone", str(repo), str(other)], check=True, capture_output=True, timeout=30)
+        monkeypatch.setattr(orchestrate, "REPO_ROOT", other)
+        with pytest.raises(RuntimeError, match="not a git worktree of this repository"):
+            orchestrate.spawn_agent_worktree("infra", "feat/test")
+
+    def test_spawn_worktree_refuses_folder_linked_to_the_main_checkout(self, tmp_path: Path, monkeypatch):
+        repo, worktrees = self._init_git_repo(tmp_path, monkeypatch)
+        linked = worktrees / "imago-agent-infra"
+        linked.mkdir(parents=True)
+        (linked / ".git").write_text(f"gitdir: {repo / '.git'}\n", encoding="utf-8")
+        with pytest.raises(RuntimeError, match="not a git worktree of this repository"):
+            orchestrate.spawn_agent_worktree("infra", "main")
+
+    def test_spawn_worktree_refuses_the_calling_checkout(self, tmp_path: Path, monkeypatch):
+        self._init_git_repo(tmp_path, monkeypatch)
+        caller = orchestrate.spawn_agent_worktree("infra", "feat/test")
+        monkeypatch.setattr(orchestrate, "REPO_ROOT", caller)
+        with pytest.raises(RuntimeError, match="not a git worktree of this repository"):
+            orchestrate.spawn_agent_worktree("infra", "feat/test")
+
+    def test_spawn_worktree_accepts_relative_links(self, tmp_path: Path, monkeypatch):
+        repo, _ = self._init_git_repo(tmp_path, monkeypatch)
+        subprocess.run(["git", "config", "worktree.useRelativePaths", "true"], cwd=repo, check=True, timeout=30)
+        created = orchestrate.spawn_agent_worktree("infra", "feat/test")
+        assert orchestrate.spawn_agent_worktree("infra", "feat/test") == created
+
+    def test_spawn_worktree_refuses_another_branch(self, tmp_path: Path, monkeypatch):
+        self._init_git_repo(tmp_path, monkeypatch)
+        orchestrate.spawn_agent_worktree("infra", "feat/test")
+        with pytest.raises(RuntimeError, match="not on 'feat/other'"):
+            orchestrate.spawn_agent_worktree("infra", "feat/other")
+
+    def test_spawn_worktree_timeout_reports_partial_path(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setattr(orchestrate, "WORKTREES_DIR", tmp_path)
+        expected = tmp_path / "imago-agent-slow"
+        timeout_err = subprocess.TimeoutExpired(cmd=["git", "worktree", "add"], timeout=120)
+        with patch.object(orchestrate, "run_cmd", side_effect=timeout_err):
+            with pytest.raises(RuntimeError) as exc:
+                orchestrate.spawn_agent_worktree("slow", "feat/slow")
+        assert str(expected) in str(exc.value)
 
     def test_spawn_worktree_success(self, tmp_path: Path, monkeypatch):
         monkeypatch.setattr(orchestrate, "WORKTREES_DIR", tmp_path)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Lusoris
 # SPDX-License-Identifier: EUPL-1.2
-"""Wait for every gate check on a commit and fail unless each one succeeds (ADR-0036).
+"""Wait for every gate check on a commit and fail unless each one succeeds or is a skipped bot review (ADR-0036, ADR-0041).
 
 The required-checks job ran lewagon/wait-on-check-action under a 30-minute job bound. That
 bound counted the time a check sat queued for a runner: on 2026-10-19 five gate checks of
@@ -9,11 +9,15 @@ pull request #182 waited up to 62 minutes for a runner, the job was cancelled af
 every gate check passed later (run 39190971221). This script keeps the action's rules and
 moves the clocks:
 
-- a check counts once a workflow created it; the newest run per name decides, the job that
+- a check counts once a workflow created it; the newest run per app and name decides, the job that
   runs this script is left out, and `--keep` (a Python pattern) names the gate checks;
 - once every gate check has completed, a conclusion other than `success` fails the wait;
   as in the action, no conclusion is judged earlier, because the CodeQL check of code
   scanning is updated in place while its analyses upload (run 39198928256);
+- a `skipped` review of the two bots in `REVIEW_BOTS`, matched by app id and check name,
+  does not fail the wait and is named in the result (ADR-0041);
+- the wait passes only when a check other than those two reviews has succeeded, so reviews
+  that finish before any other check exists keep the wait open;
 - a check runs at most `GATE_RUN_MINUTES` from its own `started_at`, counted only while
   it is `in_progress`: a queued check run already carries its creation time as
   `started_at`, and the forge moves it to the job start (run 39204073732 failed five gate
@@ -49,43 +53,74 @@ PER_PAGE = 100
 TIMEOUT_SECONDS = 30
 MAX_API_ERRORS = 3
 API = "https://api.github.com"
+# App id -> check name of the review bots whose `skipped` conclusion is accepted (ADR-0041).
+REVIEW_BOTS = {
+    347564: "CodeRabbit",  # app coderabbitai
+    48477: "Sourcery review",  # app sourcery-ai
+}
 
 
 def parse_time(value: str) -> datetime.datetime:
     return datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def newest_gate_checks(runs: list[dict], keep: re.Pattern[str], own: str) -> dict[str, dict]:
-    """The newest run per check name among the gate checks, without this job's own check."""
-    newest: dict[str, dict] = {}
+CheckKey = tuple[str, int | None]
+
+
+def check_app_id(run: dict) -> int | None:
+    """Keep unknown app identities separate from identified publishers."""
+    app = run.get("app")
+    value = app.get("id") if isinstance(app, dict) else None
+    return value if type(value) is int else None
+
+
+def newest_gate_checks(runs: list[dict], keep: re.Pattern[str], own: str) -> dict[CheckKey, dict]:
+    """The newest run per app and check name, without this job's own check."""
+    newest: dict[CheckKey, dict] = {}
     for run in runs:
         name = run["name"]
         if name == own or not keep.search(name):
             continue
-        if name not in newest or run["id"] > newest[name]["id"]:
-            newest[name] = run
+        key = (name, check_app_id(run))
+        if key not in newest or run["id"] > newest[key]["id"]:
+            newest[key] = run
     return newest
 
 
-def verdict(checks: dict[str, dict], now: datetime.datetime) -> tuple[str, str]:
+def is_review(run: dict) -> bool:
+    """Whether a run is the review check of one of `REVIEW_BOTS`, by app id and name."""
+    app_id = check_app_id(run)
+    return app_id in REVIEW_BOTS and run["name"] == REVIEW_BOTS[app_id]
+
+
+def is_skipped_review(run: dict) -> bool:
+    """Whether a completed run is a review that one of `REVIEW_BOTS` skipped."""
+    return run["conclusion"] == "skipped" and is_review(run)
+
+
+def verdict(checks: dict[CheckKey, dict], now: datetime.datetime) -> tuple[str, str]:
     """`pass`, `fail` or `wait` for the gate checks at `now`, with the reason."""
     bound = datetime.timedelta(minutes=GATE_RUN_MINUTES)
     stuck = [
         n
-        for n, r in checks.items()
+        for (n, _), r in checks.items()
         if r["status"] == "in_progress" and r.get("started_at") and now - parse_time(r["started_at"]) > bound
     ]
     if stuck:
         return "fail", f"running longer than {GATE_RUN_MINUTES} min: " + ", ".join(sorted(stuck))
-    open_checks = sorted(n for n, r in checks.items() if r["status"] != "completed")
+    open_checks = sorted(n for (n, _), r in checks.items() if r["status"] != "completed")
     if open_checks:
         return "wait", "waiting for: " + ", ".join(open_checks)
-    if not checks:
-        return "wait", "no gate check reported yet"
-    failed = sorted(f"{n} ({r['conclusion']})" for n, r in checks.items() if r["conclusion"] != "success")
+    skipped = sorted(n for (n, _), r in checks.items() if is_skipped_review(r))
+    judged = [r for r in checks.values() if not is_skipped_review(r)]
+    failed = sorted(f"{r['name']} ({r['conclusion']})" for r in judged if r["conclusion"] != "success")
     if failed:
         return "fail", "did not succeed: " + ", ".join(failed)
-    return "pass", f"{len(checks)} gate checks succeeded"
+    gates = sum(not is_review(r) for r in checks.values())
+    if not gates:
+        return "wait", "no gate check reported yet"
+    note = "; skipped: " + ", ".join(skipped) if skipped else ""
+    return "pass", f"{gates} gate checks succeeded{note}"
 
 
 def https_opener() -> urllib.request.OpenerDirector:

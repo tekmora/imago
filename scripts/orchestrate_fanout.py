@@ -60,21 +60,70 @@ def list_worktrees() -> None:
     print(res.stdout.strip())
 
 
+def _git_lines(cwd: Path, *args: str) -> list[str]:
+    """Return the output lines of one git call in `cwd`, or no lines when git refuses."""
+    res = run_cmd(["git", "-C", str(cwd), *args])
+    return res.stdout.splitlines() if res.returncode == 0 else []
+
+
+def _worktree_admin_dir(target_path: Path) -> Path | None:
+    """Return git's record folder of the linked worktree at `target_path`, or None when it is not one.
+
+    The folder's `.git` file names the record folder, whose `gitdir` file names the folder
+    (gitrepository-layout). Both links must agree: a copied or moved worktree still
+    carries the original path, and would share its index and HEAD.
+    """
+    link = target_path / ".git"
+    common = _git_lines(REPO_ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if target_path.is_symlink() or link.is_symlink() or not link.is_file() or not common:
+        return None
+    if target_path.resolve() == REPO_ROOT.resolve():
+        return None
+    admin = (target_path / os.fsdecode(link.read_bytes()).removeprefix("gitdir:").strip()).resolve()
+    back_link = admin / "gitdir"
+    if admin.parent != Path(common[0]).resolve() / "worktrees" or not back_link.is_file():
+        return None
+    registered = admin / os.fsdecode(back_link.read_bytes()).strip()
+    return admin if registered.parent.resolve() == target_path.resolve() else None
+
+
+def _validate_existing_worktree(target_path: Path, branch_name: str) -> None:
+    """Refuse an existing path that is not this repository's finished worktree on the asked branch."""
+    admin = _worktree_admin_dir(target_path)
+    if admin is None:
+        raise RuntimeError(f"Existing path is not a git worktree of this repository: {target_path}")
+    # git writes the index last, so a checkout that was cut short has none. Files deleted later do not count.
+    if not (admin / "index").is_file():
+        raise RuntimeError(f"Existing worktree has an incomplete checkout (no index): {target_path}")
+    current = _git_lines(target_path, "branch", "--show-current")
+    if current != [branch_name]:
+        raise RuntimeError(
+            f"Existing worktree is on {current or 'a detached HEAD'}, not on '{branch_name}': {target_path}"
+        )
+
+
 def spawn_agent_worktree(role: str, branch_name: str) -> Path:
     WORKTREES_DIR.mkdir(parents=True, exist_ok=True)
     target_path = worktree_path(role)
 
-    if target_path.exists():
-        print(f"Worktree for agent '{role}' already exists at {target_path}")
-        return target_path
+    try:
+        if target_path.exists() or target_path.is_symlink():
+            _validate_existing_worktree(target_path, branch_name)
+            print(f"Worktree for agent '{role}' already exists at {target_path}")
+            return target_path
 
-    print(f"Spawning isolated worktree for agent '{role}' on branch '{branch_name}'...")
-    res = run_cmd(["git", "worktree", "add", "-b", branch_name, str(target_path), "HEAD"])
+        print(f"Spawning isolated worktree for agent '{role}' on branch '{branch_name}'...")
+        res = run_cmd(["git", "worktree", "add", "-b", branch_name, str(target_path), "HEAD"])
+        if res.returncode != 0 and not target_path.exists():
+            # If branch already exists, checkout without -b
+            res = run_cmd(["git", "worktree", "add", str(target_path), branch_name])
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(
+            f"Timed out after {exc.timeout}s creating or inspecting worktree; partial path may remain at {target_path}"
+        ) from exc
+
     if res.returncode != 0:
-        # If branch already exists, checkout without -b
-        res = run_cmd(["git", "worktree", "add", str(target_path), branch_name])
-        if res.returncode != 0:
-            raise RuntimeError(f"Failed to create worktree: {res.stderr}")
+        raise RuntimeError(f"Failed to create worktree at {target_path}: {res.stderr.strip()}")
 
     print(f"  [OK] Agent '{role}' assigned worktree: {target_path}")
     return target_path
