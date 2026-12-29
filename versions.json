@@ -65,9 +65,9 @@
   },
   "build": {
     "packer": {
-      "version": "1.16.1",
-      "sha256_linux_amd64": "1ee97a23df2180919352029030e20b45c176861125421fd3a06c1d78a0565a47",
-      "zip_sha256_linux_amd64": "af38a9e93e4ed1b9ca68206ae969c64c300c82a3dde46a780dfa629f0867f651"
+      "version": "1.16.3",
+      "sha256_linux_amd64": "cfd38917750908c5ad3cca31c411fd532592fbb38cff2fbf1a135c9d9ba4c96c",
+      "zip_sha256_linux_amd64": "9d625866a239583652e6ea210234abfd6416a27459cd482e5a03a845b9726d6c"
     },
     "packer_plugins": {
       "qemu": {
