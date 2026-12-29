@@ -23,6 +23,7 @@ OVERRIDES_SUFFIX = "-overrides.txt"
 OVERRIDE_FLOORS = {
     "sast": [
         ("GHSA-84m7-p3x7-pcfv", "mcp", (1, 30, 0)),
+        # Same advisory as GHSA-mf5v-w3w3-f6cg; 1.45.2 also covers GHSA-xcq7-p3pf-p88h (1.45.1).
         ("CVE-2026-126360", "opentelemetry-api", (1, 45, 2)),
         ("CVE-2026-141598", "wcmatch", (13, 0)),
     ]
