@@ -4,13 +4,12 @@
 package cloudinit
 
 import (
-	"bytes"
 	"fmt"
 	"regexp"
 	"strings"
 
 	"github.com/cordanaLLM/imago/pkg/flavors"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // Config specifies the runtime identity and platform targets for cloud-init generation.
@@ -218,22 +217,25 @@ func buildUserDataDoc(cfg Config) userDataDoc {
 	return doc
 }
 
+// encode writes doc as YAML with two-space indentation and no line wrapping,
+// so a long value such as an SSH key stays on one line.
+func encode(doc any) (string, error) {
+	out, err := yaml.Dump(doc, yaml.WithV3Defaults(), yaml.WithIndent(2), yaml.WithLineWidth(-1))
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
 func renderUserData(cfg Config) (string, error) {
 	cfg = normalize(cfg)
 	doc := buildUserDataDoc(cfg)
 
-	var buf bytes.Buffer
-	buf.WriteString(userDataHeader)
-
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(doc); err != nil {
+	body, err := encode(doc)
+	if err != nil {
 		return "", fmt.Errorf("cloudinit: encode user-data: %w", err)
 	}
-	if err := enc.Close(); err != nil {
-		return "", fmt.Errorf("cloudinit: encode user-data: %w", err)
-	}
-	return buf.String(), nil
+	return userDataHeader + body, nil
 }
 
 // GenerateUserData renders hardened cloud-init YAML user-data.
@@ -251,16 +253,11 @@ func renderMetaData(cfg Config) (string, error) {
 		LocalHostname: cfg.Hostname,
 	}
 
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(doc); err != nil {
+	body, err := encode(doc)
+	if err != nil {
 		return "", fmt.Errorf("cloudinit: encode meta-data: %w", err)
 	}
-	if err := enc.Close(); err != nil {
-		return "", fmt.Errorf("cloudinit: encode meta-data: %w", err)
-	}
-	return buf.String(), nil
+	return body, nil
 }
 
 // GenerateMetaData renders cloud-init meta-data.

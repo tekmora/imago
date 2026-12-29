@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 var knownTopLevelKeys = map[string]bool{
@@ -147,4 +147,17 @@ func TestRenderUserDataQuotesYAML11Ambiguous(t *testing.T) {
 	for _, line := range []string{`hostname: "yes"`, `timezone: "1_000"`, `  - "off"`, `  - "08"`, `  - "0.1e3"`} {
 		assert.Contains(t, text, line+"\n")
 	}
+}
+
+// TestRenderedValuesStayOnOneLine keeps the encoder from wrapping at a column width.
+func TestRenderedValuesStayOnOneLine(t *testing.T) {
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA0123456789 a comment long enough to pass a width of eighty columns"
+	cfg := DefaultConfig("base-generic")
+	cfg.SSHAuthorizedKeys = []string{key}
+
+	text, err := renderUserData(cfg)
+	require.NoError(t, err)
+
+	assert.Contains(t, text, "- "+key+"\n")
+	assert.Contains(t, text, "    groups: [adm, audio, cdrom, dialout, floppy, video, plugdev, dip, netdev, render, sudo]\n")
 }
