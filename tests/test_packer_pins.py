@@ -18,6 +18,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.harness.strict_json import load_strict_json, reject_duplicate_keys
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_PATH = REPO_ROOT / "versions.json"
 VERSIONS_HCL_PATH = REPO_ROOT / "packer" / "versions.pkr.hcl"
@@ -25,19 +27,9 @@ WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 HEX_64_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 
-def reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    """Build a dictionary from key-value pairs, refusing duplicate keys."""
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"duplicate key in JSON: {key!r}")
-        result[key] = value
-    return result
-
-
 def load_manifest(path: Path = MANIFEST_PATH) -> dict[str, Any]:
     """Load JSON manifest with strict duplicate key rejection."""
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicate_keys)
+    return load_strict_json(path)
 
 
 def extract_hcl_pins(hcl_content: str) -> dict[str, str]:
@@ -140,6 +132,29 @@ def test_manifest_rejects_duplicate_keys() -> None:
     duplicate_json = '{"key": "first", "key": "second"}'
     with pytest.raises(ValueError, match="duplicate key in JSON: 'key'"):
         json.loads(duplicate_json, object_pairs_hook=reject_duplicate_keys)
+
+
+def test_strict_json_positive_nested_distinct_objects(tmp_path: Path) -> None:
+    """Positive: distinct keys and identical names across separate nested objects succeed."""
+    sample = tmp_path / "valid.json"
+    sample.write_text('{"a": {"x": 1}, "b": {"x": 2}}', encoding="utf-8")
+    assert load_strict_json(sample) == {"a": {"x": 1}, "b": {"x": 2}}
+
+
+def test_strict_json_negative_nested_duplicate_key(tmp_path: Path) -> None:
+    """Negative: a duplicate key inside a nested object fails load_strict_json."""
+    sample = tmp_path / "dup.json"
+    sample.write_text('{"nested": {"pin": "1", "pin": "2"}}', encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate key in JSON: 'pin'"):
+        load_strict_json(sample)
+
+
+def test_strict_json_boundaries() -> None:
+    """Boundary: empty object and single empty-string key pass; duplicate empty key fails."""
+    assert json.loads("{}", object_pairs_hook=reject_duplicate_keys) == {}
+    assert json.loads('{"": 1}', object_pairs_hook=reject_duplicate_keys) == {"": 1}
+    with pytest.raises(ValueError, match="duplicate key in JSON: ''"):
+        json.loads('{"": 1, "": 2}', object_pairs_hook=reject_duplicate_keys)
 
 
 def test_packer_hcl_pins_match_manifest() -> None:

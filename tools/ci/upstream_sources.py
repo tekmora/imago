@@ -37,15 +37,21 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 
+try:
+    from tools.ci.https_opener import https_opener
+except ModuleNotFoundError:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    from https_opener import https_opener  # type: ignore[no-redef]
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PROVISIONERS = ROOT / "packer" / "provisioners"
 TIMEOUT_SECONDS = 30
+# get.k3s.io answers 403 to urllib's default User-Agent; name the check instead.
+USER_AGENT = "imago-upstream-sources/1 (+https://github.com/cordanaLLM/imago)"
 MAX_URLS = 64
 MAX_IMAGES = 32
 MAX_INDEX_BYTES = 128 * 1024 * 1024
 MAX_SCRIPTS = 128
-# get.k3s.io answers 403 to urllib's default User-Agent; name the check instead.
-USER_AGENT = "imago-upstream-sources/1 (+https://github.com/cordanaLLM/imago)"
 
 ARCHIVE = "https://archive.ubuntu.com/ubuntu"
 ARCHIVE_COMPONENTS = ("main", "restricted", "universe", "multiverse")
@@ -169,20 +175,6 @@ def image_refs(manifest: dict) -> list[str]:
     return refs
 
 
-def https_opener() -> urllib.request.OpenerDirector:
-    """Return an opener that speaks HTTPS only: no file://, ftp:// or plain http:// handler."""
-    opener = urllib.request.OpenerDirector()
-    for handler in (
-        urllib.request.HTTPSHandler(),
-        urllib.request.HTTPRedirectHandler(),
-        urllib.request.HTTPDefaultErrorHandler(),
-        urllib.request.HTTPErrorProcessor(),
-    ):
-        opener.add_handler(handler)
-    opener.addheaders = [("User-Agent", USER_AGENT)]
-    return opener
-
-
 def require_https(url: str) -> None:
     if urllib.parse.urlsplit(url).scheme != "https":
         raise ValueError(f"upstream source is not an https URL: {url}")
@@ -192,7 +184,7 @@ def http_status(url: str, headers: dict[str, str] | None = None) -> int:
     require_https(url)
     request = urllib.request.Request(url, method="HEAD", headers=headers or {})
     try:
-        with https_opener().open(request, timeout=TIMEOUT_SECONDS) as response:
+        with https_opener(USER_AGENT).open(request, timeout=TIMEOUT_SECONDS) as response:
             return response.status
     except urllib.error.HTTPError as error:
         return error.code
@@ -201,7 +193,7 @@ def http_status(url: str, headers: dict[str, str] | None = None) -> int:
 def http_read(url: str) -> bytes:
     """Return the body of url; an answer other than 200 raises urllib.error.HTTPError."""
     require_https(url)
-    with https_opener().open(urllib.request.Request(url), timeout=TIMEOUT_SECONDS) as response:
+    with https_opener(USER_AGENT).open(urllib.request.Request(url), timeout=TIMEOUT_SECONDS) as response:
         body = response.read(MAX_INDEX_BYTES + 1)
     if len(body) > MAX_INDEX_BYTES:
         raise ValueError(f"{url} exceeds the bound of {MAX_INDEX_BYTES} bytes")
@@ -234,7 +226,7 @@ def image_status(ref: str) -> int:
     host, repo, tag = registry_parts(ref)
     url = f"https://{host}/v2/{repo}/manifests/{tag}"
     require_https(url)
-    opener = https_opener()
+    opener = https_opener(USER_AGENT)
     headers = {"Accept": MANIFEST_ACCEPT}
     try:
         with opener.open(urllib.request.Request(url, method="HEAD", headers=headers), timeout=TIMEOUT_SECONDS) as r:

@@ -8,18 +8,6 @@ set -euo pipefail
 DRIVER_BRANCH="${NVIDIA_BLEEDING_DRIVER:?NVIDIA_BLEEDING_DRIVER must come from versions.json}"
 CUDA_VER="${CUDA_BLEEDING:?CUDA_BLEEDING must come from versions.json}"
 
-setup_nvidia_repositories() {
-  echo "==> Configuring NVIDIA Container Toolkit and CUDA ${CUDA_VER} repositories..."
-  curl -fsSL --max-time 30 https://nvidia.github.io/libnvidia-container/gpgkey |
-    sudo gpg --dearmor --yes -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
-
-  curl -fsSL --max-time 30 https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list |
-    sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' |
-    sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
-
-  sudo apt-get update
-}
-
 install_bleeding_driver() {
   echo "==> Installing NVIDIA bleeding branch ${DRIVER_BRANCH} (CUDA ${CUDA_VER}) and toolkit..."
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -44,7 +32,6 @@ configure_nvidia_cdi() {
 }
 
 main() {
-  setup_nvidia_repositories
   install_bleeding_driver
   configure_nvidia_cdi
   echo "==> 36-gpu-nvidia-bleeding: Complete."

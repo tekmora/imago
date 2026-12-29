@@ -260,27 +260,26 @@ def test_read_request_revision_negative(tmp_path: pathlib.Path, doc: dict) -> No
         check_request.read_request_revision(req_file)
 
 
-def test_verify_imago_validate_positive(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Successful imago aegis validate passes."""
+def _stub_imago_validate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, code: int, out: str = "", err: str = ""
+) -> pathlib.Path:
     req_file = tmp_path / "req.json"
     req_file.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(
+        subprocess, "run", lambda cmd, **_kw: subprocess.CompletedProcess(cmd, returncode=code, stdout=out, stderr=err)
+    )
+    return req_file
 
-    def mock_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(cmd, returncode=0, stdout="accepted", stderr="")
 
-    monkeypatch.setattr(subprocess, "run", mock_run)
+def test_verify_imago_validate_positive(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Successful imago aegis validate passes."""
+    req_file = _stub_imago_validate(tmp_path, monkeypatch, 0, out="accepted")
     check_request.verify_imago_validate("./imago", req_file)
 
 
 def test_verify_imago_validate_negative(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Rejection by imago aegis validate raises RequestCheckError."""
-    req_file = tmp_path / "req.json"
-    req_file.write_text("{}", encoding="utf-8")
-
-    def mock_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(cmd, returncode=1, stdout="", stderr="schema invalid")
-
-    monkeypatch.setattr(subprocess, "run", mock_run)
+    req_file = _stub_imago_validate(tmp_path, monkeypatch, 1, err="schema invalid")
     with pytest.raises(check_request.RequestCheckError, match="imago aegis validate rejected"):
         check_request.verify_imago_validate("./imago", req_file)
 
@@ -400,12 +399,17 @@ def test_poll_boot_deadline_timeout(tmp_path: pathlib.Path, monkeypatch: pytest.
         boot_once.poll_boot(proc, log, pattern, deadline_s=0.2, poll_s=0.1)
 
 
-def test_assemble_evidence_schema_and_fields(tmp_path: pathlib.Path) -> None:
-    """Validate structure and fields of boot evidence payload."""
+def sample_boot_evidence(
+    tmp_path: pathlib.Path,
+    *,
+    cid: str = "cid-001",
+    elapsed: float = 3.14,
+) -> dict[str, object]:
+    """Build a boot evidence payload against a marker serial log under tmp_path."""
     log = tmp_path / "serial.log"
     log.write_text("marker log", encoding="utf-8")
-    evidence = boot_once.assemble_evidence(
-        "cid-001",
+    return boot_once.assemble_evidence(
+        cid,
         "a" * 64,
         qemu_ver="QEMU emulator version 9.2.0",
         ovmf_ver="/usr/share/OVMF/OVMF_CODE_4M.fd",
@@ -413,8 +417,13 @@ def test_assemble_evidence_schema_and_fields(tmp_path: pathlib.Path) -> None:
         marker_line="Reached target multi-user.target",
         serial_log=log,
         serial_sha="b" * 64,
-        elapsed=4.512,
+        elapsed=elapsed,
     )
+
+
+def test_assemble_evidence_schema_and_fields(tmp_path: pathlib.Path) -> None:
+    """Validate structure and fields of boot evidence payload."""
+    evidence = sample_boot_evidence(tmp_path, elapsed=4.512)
     assert evidence["schema"] == "imago.aegis.boot-evidence.v1"
     assert evidence["correlation-id"] == "cid-001"
     assert evidence["image-sha256"] == "a" * 64
@@ -574,19 +583,7 @@ def check_workflow_sha256sums_contract(workflow_data: dict) -> None:
 )
 def test_assemble_evidence_correlation_id_contract(tmp_path: pathlib.Path, cid: str) -> None:
     """assemble_evidence writes the request id under the exact key correlation-id."""
-    log = tmp_path / "serial.log"
-    log.write_text("marker log", encoding="utf-8")
-    evidence = boot_once.assemble_evidence(
-        cid,
-        "a" * 64,
-        qemu_ver="QEMU emulator version 9.2.0",
-        ovmf_ver="/usr/share/OVMF/OVMF_CODE_4M.fd",
-        swtpm_ver="TPM emulator version 0.10.0",
-        marker_line="Reached target multi-user.target",
-        serial_log=log,
-        serial_sha="b" * 64,
-        elapsed=3.14,
-    )
+    evidence = sample_boot_evidence(tmp_path, cid=cid, elapsed=3.14)
     check_boot_evidence_contract(evidence, expected_id=cid)
 
 
@@ -608,19 +605,7 @@ def test_negative_planted_workflow_text_fails_contract() -> None:
 
 def test_negative_planted_evidence_renamed_key_fails_contract(tmp_path: pathlib.Path) -> None:
     """A planted evidence dict with correlation-id renamed to correlation_id fails the check."""
-    log = tmp_path / "serial.log"
-    log.write_text("marker log", encoding="utf-8")
-    evidence = boot_once.assemble_evidence(
-        "cid-001",
-        "a" * 64,
-        qemu_ver="QEMU emulator version 9.2.0",
-        ovmf_ver="/usr/share/OVMF/OVMF_CODE_4M.fd",
-        swtpm_ver="TPM emulator version 0.10.0",
-        marker_line="Reached target multi-user.target",
-        serial_log=log,
-        serial_sha="b" * 64,
-        elapsed=3.14,
-    )
+    evidence = sample_boot_evidence(tmp_path, elapsed=3.14)
     assert "correlation-id" in evidence
     evidence["correlation_id"] = evidence.pop("correlation-id")
     with pytest.raises(AssertionError, match="correlation-id"):

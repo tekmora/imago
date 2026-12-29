@@ -8,6 +8,8 @@ Complies with NASA/JPL Power of 10: short functions (<= 60 lines), checked asser
 import re
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PACKER_DIR = REPO_ROOT / "packer"
 BUILDS_PKR = PACKER_DIR / "builds.pkr.hcl"
@@ -79,6 +81,81 @@ def build_scripts(content: str) -> list[tuple[str, str]]:
         if name and scripts:
             found.append((name.group(1), scripts.group(1)))
     return found
+
+
+CDEBUG_RUNTIMES = frozenset({"40-docker-runtime.sh", "41-podman-runtime.sh", "50-k8s-runtime.sh"})
+NVIDIA_DRIVERS = frozenset(
+    {
+        "33-gpu-nvidia-legacy.sh",
+        "34-gpu-nvidia-mainstream.sh",
+        "35-gpu-nvidia-datacenter.sh",
+        "36-gpu-nvidia-bleeding.sh",
+        "37-gpu-nvidia-modern.sh",
+    }
+)
+NVIDIA_SHARED_CDI_DRIVERS = frozenset(
+    {
+        "33-gpu-nvidia-legacy.sh",
+        "34-gpu-nvidia-mainstream.sh",
+        "35-gpu-nvidia-datacenter.sh",
+    }
+)
+PACKER_ONLY_PROVISIONERS = frozenset(
+    {
+        "51-stargz-snapshotter.sh",
+        "62-hpc-enroot.sh",
+        "80-netboot-initrd.sh",
+        "98-structure-test.sh",
+    }
+)
+
+
+def packer_pipelines(content: str) -> dict[str, list[str]]:
+    return {
+        name: [Path(s.strip().strip('"')).name for s in raw.split(",") if s.strip()]
+        for name, raw in build_scripts(content)
+    }
+
+
+def go_catalog_pipelines(content: str) -> dict[str, list[str]]:
+    pipelines: dict[str, list[str]] = {}
+    for block in content.split("var allFlavors = []Flavor{", 1)[1].split("\n\t{"):
+        flavor_id = re.search(r'ID:\s*"([^"]+)"', block)
+        prov = re.search(r"Provisioners:\s*\[\]string\{([^}]+)\}", block)
+        if flavor_id and prov:
+            pipelines[flavor_id.group(1)] = [s.strip().strip('"') for s in prov.group(1).split(",") if s.strip()]
+    return pipelines
+
+
+def _check_cdebug_order(label: str, scripts: list[str]) -> list[str]:
+    runtimes = [i for i, s in enumerate(scripts) if s in CDEBUG_RUNTIMES]
+    cdebug = [i for i, s in enumerate(scripts) if s == "45-cdebug.sh"]
+    if not runtimes:
+        return [f"{label}: unexpected 45-cdebug.sh without 40/41/50"] if cdebug else []
+    want = [runtimes[-1] + 1]
+    return [] if cdebug == want else [f"{label}: expected 45-cdebug.sh at {want}, found {cdebug}"]
+
+
+def _check_nvidia_order(label: str, scripts: list[str]) -> list[str]:
+    errors: list[str] = []
+    drivers = [i for i, s in enumerate(scripts) if s in NVIDIA_DRIVERS]
+    repos = [i for i, s in enumerate(scripts) if s == "29-gpu-nvidia-toolkit-repository.sh"]
+    if repos != [i - 1 for i in drivers]:
+        errors.append(f"{label}: 29-gpu-nvidia-toolkit-repository.sh at {repos}, drivers at {drivers}")
+    shared_cdi = [i for i, s in enumerate(scripts) if s in NVIDIA_SHARED_CDI_DRIVERS]
+    cdi_scripts = [i for i, s in enumerate(scripts) if s == "38-gpu-nvidia-cdi.sh"]
+    if cdi_scripts != [i + 1 for i in shared_cdi]:
+        errors.append(f"{label}: 38-gpu-nvidia-cdi.sh at {cdi_scripts}, legacy/mainstream/datacenter at {shared_cdi}")
+    return errors
+
+
+def check_shared_provisioner_wiring(pipelines: dict[str, list[str]], source: str) -> list[str]:
+    errors: list[str] = []
+    for flavor, scripts in pipelines.items():
+        label = f"{source}:{flavor}"
+        errors.extend(_check_cdebug_order(label, scripts))
+        errors.extend(_check_nvidia_order(label, scripts))
+    return errors
 
 
 class TestFlavorsIntegrity:
@@ -170,3 +247,59 @@ class TestFlavorsIntegrity:
         actual_provisioners = {p.name for p in (PACKER_DIR / "provisioners").glob("*.sh")}
         diff = all_go_provisioners - actual_provisioners
         assert not diff, f"Provisioner scripts in Go catalog not found in packer/provisioners/: {diff}"
+
+    def test_shared_provisioner_wiring_and_pipeline_parity(self) -> None:
+        """Verify 29, 38, and 45 wiring and exact Packer-to-Go pipeline parity across all 44 flavors."""
+        packer_map = packer_pipelines(BUILDS_PKR.read_text(encoding="utf-8"))
+        go_map = go_catalog_pipelines((REPO_ROOT / "pkg" / "flavors" / "flavors.go").read_text(encoding="utf-8"))
+        assert set(packer_map) == set(EXPECTED_FLAVORS)
+        assert set(go_map) == set(EXPECTED_FLAVORS)
+
+        errors = check_shared_provisioner_wiring(packer_map, "builds.pkr.hcl")
+        errors.extend(check_shared_provisioner_wiring(go_map, "flavors.go"))
+        for flavor in EXPECTED_FLAVORS:
+            filtered = [s for s in packer_map[flavor] if s not in PACKER_ONLY_PROVISIONERS]
+            if filtered != go_map[flavor]:
+                errors.append(f"{flavor}: builds.pkr.hcl {filtered} != flavors.go {go_map[flavor]}")
+        assert not errors, "\n".join(errors)
+
+    @pytest.mark.parametrize(
+        ("scripts", "expected_fragment"),
+        [
+            (["00-base-strip.sh", "40-docker-runtime.sh", "99-cleanup.sh"], "expected 45-cdebug.sh"),
+            (
+                ["00-base-strip.sh", "40-docker-runtime.sh", "45-cdebug.sh", "45-cdebug.sh", "99-cleanup.sh"],
+                "expected 45-cdebug.sh",
+            ),
+            (["00-base-strip.sh", "45-cdebug.sh", "50-k8s-runtime.sh", "99-cleanup.sh"], "expected 45-cdebug.sh"),
+            (["00-base-strip.sh", "45-cdebug.sh", "99-cleanup.sh"], "unexpected 45-cdebug.sh"),
+            (
+                ["00-base-strip.sh", "34-gpu-nvidia-mainstream.sh", "38-gpu-nvidia-cdi.sh", "99-cleanup.sh"],
+                "29-gpu-nvidia-toolkit-repository.sh",
+            ),
+            (["00-base-strip.sh", "29-gpu-nvidia-toolkit-repository.sh", "99-cleanup.sh"], "29-gpu-nvidia-toolkit"),
+            (
+                [
+                    "00-base-strip.sh",
+                    "29-gpu-nvidia-toolkit-repository.sh",
+                    "35-gpu-nvidia-datacenter.sh",
+                    "99-cleanup.sh",
+                ],
+                "38-gpu-nvidia-cdi.sh",
+            ),
+            (
+                [
+                    "00-base-strip.sh",
+                    "29-gpu-nvidia-toolkit-repository.sh",
+                    "36-gpu-nvidia-bleeding.sh",
+                    "38-gpu-nvidia-cdi.sh",
+                    "99-cleanup.sh",
+                ],
+                "38-gpu-nvidia-cdi.sh",
+            ),
+        ],
+    )
+    def test_shared_provisioner_wiring_refuses_planted_drift(self, scripts: list[str], expected_fragment: str) -> None:
+        """Negative: planted pipeline wiring defects fail check_shared_provisioner_wiring."""
+        errors = check_shared_provisioner_wiring({"planted-flavor": scripts}, "planted")
+        assert any(expected_fragment in err for err in errors), f"Expected {expected_fragment!r} in {errors}"

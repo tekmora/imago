@@ -6,7 +6,7 @@
 
 ## Docker Appliances (`docker-*`)
 
-Pre-baked with official Docker CE 29.8, `containerd.io` 2.3.5, and Docker Compose v2 plugin.
+Pre-baked with official Docker CE 29.8, `containerd.io` 2.3.5, and Docker Compose v2 plugin (`40-docker-runtime.sh`), followed by `cdebug` zero-footprint container diagnostics (`45-cdebug.sh`). NVIDIA variants configure the NVIDIA Container Toolkit apt repository via `29-gpu-nvidia-toolkit-repository.sh` before their driver script (`34`, `37`, or `36`, with `38-gpu-nvidia-cdi.sh` after `34`).
 
 ### Daemon Tuning (`/etc/docker/daemon.json`)
 
@@ -46,4 +46,4 @@ Daemonless and rootless container host designed for security-conscious environme
 - Rootless subordinate UID/GID mappings pre-configured (`/etc/subuid` and `/etc/subgid`).
 - Quadlet generator directories initialized at `/etc/containers/systemd/` and `~/.config/containers/systemd/`.
 - Netavark modern CNI network stack and crun OCI runtime.
-- Includes `podman`, `buildah`, `skopeo`, and `crun`.
+- Includes `podman`, `buildah`, `skopeo`, and `crun` (`41-podman-runtime.sh`), plus `cdebug` (`45-cdebug.sh`).

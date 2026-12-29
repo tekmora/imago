@@ -17,11 +17,15 @@ import importlib.util
 import json
 import lzma
 import re
+import subprocess
 import sys
+import urllib.error
 from pathlib import Path
 
 import pytest
 import yaml
+
+from tools.ci import https_opener as shared_https_opener
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TOOL = REPO_ROOT / "tools" / "ci" / "upstream_sources.py"
@@ -345,7 +349,40 @@ def test_http_probes_refuse_a_url_that_is_not_https(url: str) -> None:
 
 
 def test_opener_has_no_handler_for_other_schemes() -> None:
-    opener = upstream_sources.https_opener()
+    opener = upstream_sources.https_opener(upstream_sources.USER_AGENT)
     schemes = {name[: -len("_open")] for handler in opener.handlers for name in dir(handler) if name.endswith("_open")}
     assert "https" in schemes
     assert not schemes & {"file", "ftp", "http", "data"}
+    assert opener.addheaders == [("User-Agent", upstream_sources.USER_AGENT)]
+
+
+@pytest.mark.parametrize("url", ["file:///etc/passwd", "http://192.0.2.1/index"])
+def test_shared_https_opener_rejects_non_https_urls(url: str) -> None:
+    opener = shared_https_opener.https_opener("test")
+    with pytest.raises(urllib.error.URLError, match="unknown url type"):
+        opener.open(url, timeout=5)
+
+
+@pytest.mark.parametrize("bad_agent", ["", "agent\ninjected: 1", "agent\rinjected: 1"])
+def test_shared_https_opener_refuses_invalid_user_agent(bad_agent: str) -> None:
+    with pytest.raises(ValueError, match="user_agent"):
+        shared_https_opener.https_opener(bad_agent)
+
+
+def test_shared_https_opener_boundary_custom_user_agent() -> None:
+    opener = shared_https_opener.https_opener("x")
+    assert opener.addheaders == [("User-Agent", "x")]
+
+
+@pytest.mark.parametrize("flags", [[], ["-I"]], ids=["plain", "isolated"])
+def test_upstream_sources_runs_as_plain_script_from_repo_root(flags: list[str]) -> None:
+    res = subprocess.run(
+        [sys.executable, *flags, "tools/ci/upstream_sources.py", "--help"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert "urls" in res.stdout and "check" in res.stdout

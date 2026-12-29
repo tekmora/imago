@@ -29,10 +29,11 @@ def pin_env(*names: str) -> dict[str, str]:
 
 
 ROCM_ENV = pin_env("DISTRO_RELEASE", "ROCM_VERSION", "ROCM_REPO", "ROCM_APT_SUITE")
-DOCKER_ENV = pin_env("DISTRO_RELEASE", "CDEBUG_VERSION")
-K8S_ENV = pin_env("CDEBUG_VERSION", "K8S_MAJOR_MINOR", "K8S_VERSION", "CRUN_VERSION", "IMG_PAUSE")
+DOCKER_ENV = pin_env("DISTRO_RELEASE")
+K8S_ENV = pin_env("K8S_MAJOR_MINOR", "K8S_VERSION", "CRUN_VERSION", "IMG_PAUSE")
 K3S_ENV = pin_env("K3S_VERSION")
-PODMAN_ENV = pin_env("CDEBUG_VERSION", "CRUN_VERSION")
+PODMAN_ENV = pin_env("CRUN_VERSION")
+CDEBUG_ENV = pin_env("CDEBUG_VERSION")
 STARGZ_ENV = pin_env("STARGZ_VERSION")
 ENROOT_ENV = pin_env("ENROOT_VERSION")
 CST_ENV = pin_env("CST_VERSION")
@@ -50,6 +51,7 @@ def test_fixture_pins_match_versions_manifest() -> None:
         "K8S_ENV": K8S_ENV,
         "K3S_ENV": K3S_ENV,
         "PODMAN_ENV": PODMAN_ENV,
+        "CDEBUG_ENV": CDEBUG_ENV,
         "STARGZ_ENV": STARGZ_ENV,
         "ENROOT_ENV": ENROOT_ENV,
         "CST_ENV": CST_ENV,
@@ -174,29 +176,75 @@ class TestProvisionersExecution:
         assert unset in res.stderr
         assert not res.find_commands("curl")
 
+    def test_29_gpu_nvidia_toolkit_repository_positive(self, tmp_path: Path, require_bash) -> None:
+        """Positive: installs libnvidia-container keyring, writes signed-by apt list, updates indexes."""
+        res = MockSandbox(tmp_path).run_script(PROVISIONERS_DIR / "29-gpu-nvidia-toolkit-repository.sh")
+        assert res.returncode == 0, f"Script failed with stderr: {res.stderr}"
+        assert (res.sandbox_root / "usr/share/keyrings/nvidia-container-toolkit-keyring.gpg").exists()
+        assert "/etc/apt/sources.list.d/nvidia-container-toolkit.list" in res.files_created
+        curl_cmds = res.find_commands("curl")
+        assert any("libnvidia-container/gpgkey" in cmd for cmd in curl_cmds)
+        assert any("nvidia-container-toolkit.list" in cmd for cmd in curl_cmds)
+        assert "apt-get update" in res.commands_log
+
+    @pytest.mark.parametrize("failing_cmd", ["curl", "apt-get"])
+    def test_29_gpu_nvidia_toolkit_repository_negative(self, tmp_path: Path, require_bash, failing_cmd: str) -> None:
+        """Negative: curl or apt-get failure aborts repository setup under set -euo pipefail."""
+        res = MockSandbox(tmp_path).run_script(
+            PROVISIONERS_DIR / "29-gpu-nvidia-toolkit-repository.sh", env_vars={"MOCK_FAIL": failing_cmd}
+        )
+        assert res.returncode != 0
+        if failing_cmd == "curl":
+            assert not res.find_commands("apt-get")
+
+    def test_29_gpu_nvidia_toolkit_repository_boundary_rerun(self, tmp_path: Path, require_bash) -> None:
+        """Boundary: re-running when keyring and list already exist overwrites cleanly."""
+        sandbox = MockSandbox(tmp_path)
+        first = sandbox.run_script(PROVISIONERS_DIR / "29-gpu-nvidia-toolkit-repository.sh")
+        second = sandbox.run_script(PROVISIONERS_DIR / "29-gpu-nvidia-toolkit-repository.sh")
+        assert first.returncode == 0 and second.returncode == 0
+        assert any("--yes" in cmd for cmd in second.find_commands("gpg"))
+
     @pytest.mark.parametrize(("script", "env"), sorted(NVIDIA_ENV.items()))
     def test_nvidia_driver_branch_logs_its_cuda_label(
         self, tmp_path: Path, require_bash, nvidia_ctk_on_path: Path, script: str, env: dict[str, str]
     ) -> None:
         """The legacy and mainstream branches read their CUDA pin and log it with the driver branch."""
-        res = MockSandbox(tmp_path).run_script(PROVISIONERS_DIR / script, env_vars=env)
+        sandbox = MockSandbox(tmp_path)
+        res = sandbox.run_script(PROVISIONERS_DIR / script, env_vars=env)
         assert res.returncode == 0, f"Script failed with stderr: {res.stderr}"
         branch = next(value for name, value in env.items() if name.startswith("NVIDIA_"))
         cuda = next(value for name, value in env.items() if name.startswith("CUDA_"))
         assert f"branch {branch} (CUDA {cuda})" in res.stdout
-        assert res.find_commands("nvidia-ctk") == ["nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml"]
+        assert any(f"nvidia-headless-{branch}" in cmd for cmd in res.find_commands("apt-get"))
 
-    @pytest.mark.parametrize(("script", "env"), sorted(NVIDIA_ENV.items()))
+        res_cdi = sandbox.run_script(PROVISIONERS_DIR / "38-gpu-nvidia-cdi.sh")
+        assert res_cdi.returncode == 0, f"CDI script failed with stderr: {res_cdi.stderr}"
+        assert res_cdi.find_commands("nvidia-ctk") == ["nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml"]
+        assert "usermod -aG render,video ubuntu" in res_cdi.commands_log
+
     def test_nvidia_cdi_failure_warns_without_running_the_path_executable(
-        self, tmp_path: Path, require_bash, nvidia_ctk_on_path: Path, script: str, env: dict[str, str]
+        self, tmp_path: Path, require_bash, nvidia_ctk_on_path: Path
     ) -> None:
         """An executable on PATH cannot escape the sandbox, even when the mock fails."""
-        res = MockSandbox(tmp_path).run_script(PROVISIONERS_DIR / script, env_vars={**env, "MOCK_FAIL": "nvidia-ctk"})
+        res = MockSandbox(tmp_path).run_script(
+            PROVISIONERS_DIR / "38-gpu-nvidia-cdi.sh", env_vars={"MOCK_FAIL": "nvidia-ctk"}
+        )
 
         assert not nvidia_ctk_on_path.exists(), "The executable on PATH wrote outside the sandbox"
         assert res.find_commands("nvidia-ctk") == ["nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml"]
         assert "nvidia-ctk cdi generate returned non-zero" in res.stderr
         assert res.returncode == 0, res.stderr
+
+    def test_38_gpu_nvidia_cdi_boundary_without_nvidia_ctk(self, tmp_path: Path, require_bash) -> None:
+        """Boundary: when nvidia-ctk is absent, 38 skips CDI generation and still configures groups."""
+        res = MockSandbox(tmp_path).run_script(
+            PROVISIONERS_DIR / "38-gpu-nvidia-cdi.sh",
+            env_vars={"MOCK_NO_NVIDIA_CTK": "1", "PATH": str(tmp_path)},
+        )
+        assert res.returncode == 0, res.stderr
+        assert not res.find_commands("nvidia-ctk")
+        assert "usermod -aG render,video ubuntu" in res.commands_log
 
     @pytest.mark.parametrize(
         ("script", "unset"), [(script, name) for script, env in sorted(NVIDIA_ENV.items()) for name in sorted(env)]
@@ -225,6 +273,33 @@ class TestProvisionersExecution:
         assert "log-driver" in daemon_json
         assert "max-size" in daemon_json
 
+    @pytest.mark.parametrize(("mock_arch", "asset_arch"), [("amd64", "amd64"), ("arm64", "arm64")])
+    def test_45_cdebug_positive(self, tmp_path: Path, require_bash, mock_arch: str, asset_arch: str) -> None:
+        """Positive: 45-cdebug.sh downloads the pinned release tarball for amd64 and arm64."""
+        res = MockSandbox(tmp_path, arch=mock_arch).run_script(PROVISIONERS_DIR / "45-cdebug.sh", env_vars=CDEBUG_ENV)
+        assert res.returncode == 0, f"Script failed with stderr: {res.stderr}"
+        ver = CDEBUG_ENV["CDEBUG_VERSION"]
+        assert any(f"v{ver}/cdebug_linux_{asset_arch}.tar.gz" in cmd for cmd in res.find_commands("curl"))
+        assert any("-xz -C /usr/local/bin cdebug" in cmd for cmd in res.find_commands("tar"))
+        assert "chmod 755 /usr/local/bin/cdebug" in res.commands_log
+
+    def test_45_cdebug_negative_download_failure(self, tmp_path: Path, require_bash) -> None:
+        """Negative: a failed cdebug download exits nonzero and never runs chmod."""
+        res = MockSandbox(tmp_path).run_script(
+            PROVISIONERS_DIR / "45-cdebug.sh", env_vars={**CDEBUG_ENV, "MOCK_FAIL": "curl"}
+        )
+        assert res.returncode != 0
+        assert "could not be installed" in res.stderr
+        assert not res.find_commands("chmod")
+
+    def test_45_cdebug_boundary_unsupported_arch(self, tmp_path: Path, require_bash) -> None:
+        """Boundary: unsupported architecture returns 0 without downloading anything."""
+        res = MockSandbox(tmp_path, arch="riscv64").run_script(PROVISIONERS_DIR / "45-cdebug.sh", env_vars=CDEBUG_ENV)
+        assert res.returncode == 0, res.stderr
+        assert not res.find_commands("curl")
+        assert not res.find_commands("tar")
+        assert not res.find_commands("chmod")
+
     @pytest.mark.parametrize("unset", sorted(K8S_ENV))
     def test_50_k8s_runtime_refuses_a_missing_pin(self, tmp_path: Path, require_bash, unset: str) -> None:
         """Without a versions.json pin the script stops before it installs anything."""
@@ -237,8 +312,8 @@ class TestProvisionersExecution:
         ("script", "env", "unset"),
         [
             pytest.param("40-docker-runtime.sh", DOCKER_ENV, "DISTRO_RELEASE", id="docker-release"),
-            pytest.param("40-docker-runtime.sh", DOCKER_ENV, "CDEBUG_VERSION", id="docker-cdebug"),
-            pytest.param("41-podman-runtime.sh", PODMAN_ENV, "CDEBUG_VERSION", id="podman-cdebug"),
+            pytest.param("41-podman-runtime.sh", PODMAN_ENV, "CRUN_VERSION", id="podman-crun"),
+            pytest.param("45-cdebug.sh", CDEBUG_ENV, "CDEBUG_VERSION", id="cdebug-version"),
             pytest.param("52-k3s-runtime.sh", K3S_ENV, "K3S_VERSION", id="k3s-version"),
         ],
     )
@@ -249,6 +324,7 @@ class TestProvisionersExecution:
         res = MockSandbox(tmp_path).run_script(PROVISIONERS_DIR / script, env_vars={**env, unset: ""})
         assert res.returncode != 0
         assert f"{unset} must come from versions.json" in res.stderr
+        assert not res.find_commands("curl")
 
     def test_50_k8s_runtime_pins_the_kubernetes_patch_release(self, tmp_path: Path, require_bash) -> None:
         """kubelet, kubeadm and kubectl install at the K8S_VERSION patch release, not the channel head."""
@@ -699,16 +775,19 @@ class TestProvisionersExecution:
         res = sandbox.run_script(PROVISIONERS_DIR / "80-netboot-initrd.sh", env_vars={"MOCK_LSINITRD_LISTING": listing})
         assert res.returncode != 0
 
-    def test_98_structure_test_execution_positive(self, tmp_path: Path, require_bash) -> None:
-        """Positive: downloads CST, verifies checksum, executes host driver, cleans up."""
+    def _run_98_structure_test(self, tmp_path: Path, **extra_env: str) -> mock_runner.ExecutionResult:
         sandbox = MockSandbox(tmp_path)
-        script = PROVISIONERS_DIR / "98-structure-test.sh"
-
         cfg_dir = sandbox.sandbox_root / "tmp" / "structure-tests"
         cfg_dir.mkdir(parents=True, exist_ok=True)
         (cfg_dir / "common.yaml").write_text("schemaVersion: 2.0.0\n", encoding="utf-8")
+        return sandbox.run_script(
+            PROVISIONERS_DIR / "98-structure-test.sh",
+            env_vars={**CST_ENV, "FLAVOR": "base-generic", **extra_env},
+        )
 
-        res = sandbox.run_script(script, env_vars={**CST_ENV, "FLAVOR": "base-generic"})
+    def test_98_structure_test_execution_positive(self, tmp_path: Path, require_bash) -> None:
+        """Positive: downloads CST, verifies checksum, executes host driver, cleans up."""
+        res = self._run_98_structure_test(tmp_path)
         assert res.returncode == 0, f"Script failed with stderr: {res.stderr}"
 
         curl_cmds = res.find_commands("curl")
@@ -729,51 +808,21 @@ class TestProvisionersExecution:
 
     def test_98_structure_test_checksum_mismatch(self, tmp_path: Path, require_bash) -> None:
         """Negative: checksum mismatch must fail closed and never run CST."""
-        sandbox = MockSandbox(tmp_path)
-        script = PROVISIONERS_DIR / "98-structure-test.sh"
-
-        cfg_dir = sandbox.sandbox_root / "tmp" / "structure-tests"
-        cfg_dir.mkdir(parents=True, exist_ok=True)
-        (cfg_dir / "common.yaml").write_text("schemaVersion: 2.0.0\n", encoding="utf-8")
-
-        res = sandbox.run_script(
-            script,
-            env_vars={**CST_ENV, "FLAVOR": "base-generic", "MOCK_MISMATCH_SHA": "1"},
-        )
+        res = self._run_98_structure_test(tmp_path, MOCK_MISMATCH_SHA="1")
         assert res.returncode != 0
         assert "Checksum verification failed" in res.stderr
         assert not res.has_command("container-structure-test")
 
     def test_98_structure_test_missing_checksum_line(self, tmp_path: Path, require_bash) -> None:
         """Negative: checksums.txt lacking the asset line must fail closed."""
-        sandbox = MockSandbox(tmp_path)
-        script = PROVISIONERS_DIR / "98-structure-test.sh"
-
-        cfg_dir = sandbox.sandbox_root / "tmp" / "structure-tests"
-        cfg_dir.mkdir(parents=True, exist_ok=True)
-        (cfg_dir / "common.yaml").write_text("schemaVersion: 2.0.0\n", encoding="utf-8")
-
-        res = sandbox.run_script(
-            script,
-            env_vars={**CST_ENV, "FLAVOR": "base-generic", "MOCK_CST_MISSING_LINE": "1"},
-        )
+        res = self._run_98_structure_test(tmp_path, MOCK_CST_MISSING_LINE="1")
         assert res.returncode != 0
         assert "Asset container-structure-test-linux-amd64 not found in checksums.txt" in res.stderr
         assert not res.has_command("container-structure-test")
 
     def test_98_structure_test_cst_nonzero_exit_fails(self, tmp_path: Path, require_bash) -> None:
         """Negative: nonzero exit from CST must fail the provisioner script."""
-        sandbox = MockSandbox(tmp_path)
-        script = PROVISIONERS_DIR / "98-structure-test.sh"
-
-        cfg_dir = sandbox.sandbox_root / "tmp" / "structure-tests"
-        cfg_dir.mkdir(parents=True, exist_ok=True)
-        (cfg_dir / "common.yaml").write_text("schemaVersion: 2.0.0\n", encoding="utf-8")
-
-        res = sandbox.run_script(
-            script,
-            env_vars={**CST_ENV, "FLAVOR": "base-generic", "MOCK_CST_FAIL": "assertion-failed"},
-        )
+        res = self._run_98_structure_test(tmp_path, MOCK_CST_FAIL="assertion-failed")
         assert res.returncode != 0
         assert "Container structure tests failed for flavor 'base-generic'" in res.stderr
 
@@ -845,7 +894,9 @@ class TestProvisionersFailClosed:
         ("script_name", "failing_command"),
         [
             ("00-base-strip.sh", "apt-mark"),
+            ("29-gpu-nvidia-toolkit-repository.sh", "apt-get"),
             ("32-gpu-amd-rocm.sh", "usermod"),
+            ("38-gpu-nvidia-cdi.sh", "usermod"),
             ("40-docker-runtime.sh", "usermod"),
             ("75-appliance-vision.sh", "usermod"),
             ("79-appliance-game.sh", "debconf-set-selections"),
