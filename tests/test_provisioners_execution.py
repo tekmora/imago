@@ -5,7 +5,11 @@ Verifies runtime execution under 'set -euo pipefail', environment variable expan
 package installation commands, service masking, and generated system configurations.
 """
 
+import contextlib
 import os
+import signal
+import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -485,6 +489,91 @@ class TestProvisionersExecution:
         assert res.returncode == 0, res.stderr
         assert sorted(entry.name for entry in probe.iterdir()) == ["keep.id"]
         assert (probe / "keep.id").read_bytes() == b""
+
+    def test_sandbox_delete_and_truncate_preserve_host_canary(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, require_bash
+    ) -> None:
+        """Canary under tmp_path catches unredirected /etc find/truncate without touching real /etc."""
+        host_canary = tmp_path / "host-canary"
+        host_canary.mkdir()
+        host_file = host_canary / "canary.conf"
+        host_file.write_bytes(b"host-canary\n")
+
+        # sandbox_path passes tmp_path through by design (for mktemp), so PATH wrappers map any
+        # unredirected /etc/imago-sandbox-canary call to host_canary instead of real /etc.
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        for tool in ("find", "truncate"):
+            wrapper = bin_dir / tool
+            wrapper.write_text(
+                "#!/usr/bin/env bash\n"
+                "args=()\n"
+                'for arg in "$@"; do\n'
+                '  case "$arg" in\n'
+                '    /etc/imago-sandbox-canary*) args+=("${MOCK_CANARY_DIR}${arg#/etc/imago-sandbox-canary}") ;;\n'
+                '    *) args+=("$arg") ;;\n'
+                "  esac\n"
+                "done\n"
+                f'PATH="${{PATH#*:}}" exec {tool} "${{args[@]}}"\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+            wrapper.chmod(0o755)
+        monkeypatch.setenv("PATH", str(bin_dir), prepend=os.pathsep)
+        monkeypatch.setenv("MOCK_CANARY_DIR", host_canary.as_posix())
+
+        sandbox = MockSandbox(tmp_path / "sandbox")
+        sandbox_dir = sandbox.sandbox_root / "etc/imago-sandbox-canary"
+        sandbox_dir.mkdir(parents=True)
+        sandbox_file = sandbox_dir / "canary.conf"
+        sandbox_file.write_bytes(b"sandbox-copy\n")
+
+        truncate_probe = tmp_path / "truncate-probe.sh"
+        truncate_probe.write_text("sudo truncate -s 0 /etc/imago-sandbox-canary/canary.conf\n", encoding="utf-8")
+        res_trunc = sandbox.run_script(truncate_probe)
+        assert res_trunc.returncode == 0, res_trunc.stderr
+        assert sandbox_file.read_bytes() == b""
+        assert host_file.read_bytes() == b"host-canary\n"
+
+        delete_probe = tmp_path / "delete-probe.sh"
+        delete_probe.write_text(
+            "sudo find /etc/imago-sandbox-canary -maxdepth 1 -type f -name 'canary.conf' -delete\n",
+            encoding="utf-8",
+        )
+        res_del = sandbox.run_script(delete_probe)
+        assert res_del.returncode == 0, res_del.stderr
+        assert not sandbox_file.exists()
+        assert host_file.read_bytes() == b"host-canary\n"
+
+    @pytest.mark.skipif(not hasattr(os, "killpg"), reason="POSIX process-group signal requires os.killpg")
+    def test_sandbox_timeout_kills_child_processes(self, tmp_path: Path, require_bash) -> None:
+        """On timeout the sandbox signals the whole session so background children do not survive."""
+        pid_file = tmp_path / "child.pid"
+        script = tmp_path / "blocking.sh"
+        script.write_text(
+            f'sleep 30 &\nchild=$!\nprintf "%s\\n" "$child" > "{pid_file.as_posix()}"\nwait "$child"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        sandbox = MockSandbox(tmp_path / "sandbox")
+        child_pid: int | None = None
+        try:
+            with pytest.raises(subprocess.TimeoutExpired):
+                sandbox.run_script(script, timeout=3)
+            child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            gone = False
+            for _ in range(50):
+                try:
+                    os.kill(child_pid, 0)
+                except ProcessLookupError:
+                    gone = True
+                    break
+                time.sleep(0.05)
+            assert gone, f"child pid {child_pid} survived sandbox timeout"
+        finally:
+            if child_pid is not None and child_pid > 1:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(child_pid, signal.SIGKILL)
 
     def test_netboot_without_a_kernel_stops_before_dracut(self, tmp_path: Path, require_bash) -> None:
         sandbox = MockSandbox(tmp_path)

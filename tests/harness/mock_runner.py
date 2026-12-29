@@ -6,8 +6,10 @@ Git Bash, intercepting system commands (apt-get, systemctl, modprobe, curl, tee,
 and recording execution journals and simulated filesystem mutations.
 """
 
+import contextlib
 import os
 import shutil
+import signal
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -571,6 +573,30 @@ class ExecutionResult:
         return [c for c in self.commands_log if c.startswith(cmd_name + " ") or c == cmd_name]
 
 
+def _kill_process_group(process: subprocess.Popen[str]) -> bool:
+    """Signal the process group on POSIX when pgid > 1, or kill the process directly."""
+    pgid = process.pid
+    if (
+        hasattr(os, "killpg")
+        and isinstance(pgid, int)
+        and not isinstance(pgid, bool)
+        and pgid > 1
+        and pgid != os.getpgrp()
+    ):
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(pgid, signal.SIGKILL)
+        return True
+    with contextlib.suppress(OSError):
+        process.kill()
+    return False
+
+
+def _read_journal_lines(path: Path) -> list[str]:
+    if not path.exists():
+        return []
+    return [line.strip() for line in path.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
+
+
 class MockSandbox:
     def __init__(self, tmp_path: Path, arch: str = "amd64"):
         self.tmp_path = tmp_path
@@ -585,7 +611,12 @@ class MockSandbox:
             (self.sandbox_root / "lib/modules" / version).mkdir(parents=True, exist_ok=True)
         self.prelude_file.write_text(_PRELUDE, encoding="utf-8", newline="\n")
 
-    def run_script(self, script_path: Path, env_vars: dict[str, str] | None = None) -> ExecutionResult:
+    def run_script(
+        self,
+        script_path: Path,
+        env_vars: dict[str, str] | None = None,
+        timeout: float = 120,
+    ) -> ExecutionResult:
         if not BASH_BIN or not BASH_BIN.exists():
             raise RuntimeError("Bash executable not found")
 
@@ -603,45 +634,36 @@ class MockSandbox:
         run_env["SANDBOX_ROOT"] = sandbox_posix
         run_env["MOCK_ARCH"] = self.arch
         run_env["BASH_ENV"] = prelude_posix
-
         if env_vars:
-            for k, v in env_vars.items():
-                run_env[k] = v
+            run_env.update(env_vars)
 
         cmd = [str(BASH_BIN), "-euo", "pipefail", script_posix]
-        proc = subprocess.run(
+        with subprocess.Popen(
             cmd,
             env=run_env,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             cwd=str(self.sandbox_root),
-            check=False,
-            timeout=120,
-        )
-
-        cmds_file = self.sandbox_root / "journal_cmds.log"
-        cmds = []
-        if cmds_file.exists():
-            cmds = [
-                line.strip()
-                for line in cmds_file.read_text(encoding="utf-8", errors="replace").splitlines()
-                if line.strip()
-            ]
-
-        files_file = self.sandbox_root / "journal_files.log"
-        files = []
-        if files_file.exists():
-            files = [
-                line.strip()
-                for line in files_file.read_text(encoding="utf-8", errors="replace").splitlines()
-                if line.strip()
-            ]
+            start_new_session=hasattr(os, "killpg"),
+        ) as proc:
+            try:
+                stdout, stderr = proc.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired as exc:
+                if not _kill_process_group(proc) and sys.platform == "win32":
+                    exc.stdout, exc.stderr = proc.communicate(timeout=5)
+                else:
+                    proc.wait(timeout=5)
+                raise
+            except BaseException:
+                _kill_process_group(proc)
+                raise
 
         return ExecutionResult(
             returncode=proc.returncode,
-            stdout=proc.stdout,
-            stderr=proc.stderr,
-            commands_log=cmds,
-            files_created=files,
+            stdout=stdout,
+            stderr=stderr,
+            commands_log=_read_journal_lines(self.sandbox_root / "journal_cmds.log"),
+            files_created=_read_journal_lines(self.sandbox_root / "journal_files.log"),
             sandbox_root=self.sandbox_root,
         )

@@ -60,21 +60,55 @@ def list_worktrees() -> None:
     print(res.stdout.strip())
 
 
+def _is_registered_worktree(target_path: Path) -> bool:
+    if target_path.is_symlink() or not target_path.is_dir():
+        return False
+    resolved_target = target_path.resolve()
+    if resolved_target == REPO_ROOT.resolve():
+        return False
+    res = run_cmd(["git", "worktree", "list", "--porcelain", "-z"])
+    if res.returncode != 0:
+        return False
+    for entry in res.stdout.split("\0"):
+        if entry.startswith("worktree ") and Path(entry.removeprefix("worktree ")).resolve() == resolved_target:
+            return True
+    return False
+
+
+def _has_complete_checkout(target_path: Path) -> bool:
+    res = run_cmd(["git", "-C", str(target_path), "diff-index", "--diff-filter=D", "--name-only", "HEAD", "--"])
+    return res.returncode == 0 and not res.stdout.strip()
+
+
+def _validate_existing_worktree(target_path: Path) -> None:
+    if not _is_registered_worktree(target_path):
+        raise RuntimeError(f"Existing path is not a registered git worktree: {target_path}")
+    if not _has_complete_checkout(target_path):
+        raise RuntimeError(f"Existing worktree has an incomplete checkout (missing HEAD files): {target_path}")
+
+
 def spawn_agent_worktree(role: str, branch_name: str) -> Path:
     WORKTREES_DIR.mkdir(parents=True, exist_ok=True)
     target_path = worktree_path(role)
 
-    if target_path.exists():
-        print(f"Worktree for agent '{role}' already exists at {target_path}")
-        return target_path
+    try:
+        if target_path.exists() or target_path.is_symlink():
+            _validate_existing_worktree(target_path)
+            print(f"Worktree for agent '{role}' already exists at {target_path}")
+            return target_path
 
-    print(f"Spawning isolated worktree for agent '{role}' on branch '{branch_name}'...")
-    res = run_cmd(["git", "worktree", "add", "-b", branch_name, str(target_path), "HEAD"])
+        print(f"Spawning isolated worktree for agent '{role}' on branch '{branch_name}'...")
+        res = run_cmd(["git", "worktree", "add", "-b", branch_name, str(target_path), "HEAD"])
+        if res.returncode != 0 and not target_path.exists():
+            # If branch already exists, checkout without -b
+            res = run_cmd(["git", "worktree", "add", str(target_path), branch_name])
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(
+            f"Timed out after {exc.timeout}s creating or inspecting worktree; partial path may remain at {target_path}"
+        ) from exc
+
     if res.returncode != 0:
-        # If branch already exists, checkout without -b
-        res = run_cmd(["git", "worktree", "add", str(target_path), branch_name])
-        if res.returncode != 0:
-            raise RuntimeError(f"Failed to create worktree: {res.stderr}")
+        raise RuntimeError(f"Failed to create worktree at {target_path}: {res.stderr.strip()}")
 
     print(f"  [OK] Agent '{role}' assigned worktree: {target_path}")
     return target_path
