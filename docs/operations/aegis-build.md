@@ -94,7 +94,8 @@ TAG="aegis-aegis-m18-product-input-0001"
 gh release download "${TAG}" --repo tekmora/imago \
   --pattern "SHA256SUMS*" --pattern "result.json" --pattern "boot-evidence.json"
 
-# 2. Verify keyless cosign signature
+# 2. Verify keyless cosign signature. This release was signed while the repository
+#    was cordanaLLM/imago; releases signed since the move name tekmora/imago here.
 cosign verify-blob --bundle SHA256SUMS.bundle \
   --certificate-identity 'https://github.com/cordanaLLM/imago/.github/workflows/aegis-build.yml@refs/heads/main' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
