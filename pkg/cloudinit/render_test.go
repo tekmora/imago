@@ -135,8 +135,8 @@ func TestRenderUserDataPlatformOutputs(t *testing.T) {
 	}
 }
 
-// cloud-init reads user-data with PyYAML (YAML 1.1); a plain scalar like yes or 08 would come back
-// as a bool or number there, so the encoder must quote every such string.
+// cloud-init reads user-data with PyYAML (YAML 1.1); a plain scalar like yes or 1_000 would come back
+// as a bool or number there, so such a string must be quoted.
 func TestRenderUserDataQuotesYAML11Ambiguous(t *testing.T) {
 	cfg := DefaultConfig("base-generic")
 	cfg.Hostname = "yes"
