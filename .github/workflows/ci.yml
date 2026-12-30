@@ -63,8 +63,8 @@ jobs:
       - name: Validate Packer
         if: github.event_name != 'pull_request' || steps.filter.outputs.lint-packer == 'true'
         run: |
+          make init
           cd packer
-          packer init .
           packer fmt -check .
           packer validate .
 
@@ -325,8 +325,7 @@ jobs:
           version: ${{ steps.packer-pin.outputs.version }}
       - name: Initialize Packer plugins
         if: github.event_name != 'pull_request' || steps.filter.outputs.test-python == 'true'
-        working-directory: packer
-        run: packer init .
+        run: make init
       - name: Install Dependencies
         if: github.event_name != 'pull_request' || steps.filter.outputs.test-python == 'true'
         run: |

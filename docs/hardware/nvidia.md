@@ -65,7 +65,7 @@ Every branch and CUDA label comes from `drivers.nvidia` in `versions.json`; the 
 | bleeding | `bleeding_driver` (620) | `nvidia-headless-620-open`, `nvidia-utils-620` | `cuda_bleeding` (13.5) |
 | datacenter | `datacenter_driver` (620) | `nvidia-headless-620-server-open`, `nvidia-utils-620-server`, `nvidia-fabricmanager-620` | none |
 
-Modern and bleeding share the 620 branch: the archive carries 610 and 615 only as transitional packages. 610 installs 615, and 615 installs 620.
+Modern and bleeding share the 620 branch: for the driver, headless, utils and Fabric Manager packages, the archive carries 615 only as transitional packages that install 620. The 610 packages of the driver, headless and utils families install 615.
 
 `tools/ci/upstream_sources.py check` runs before the Packer build in `release-matrix.yml`. For each tier it reads the Ubuntu 26.04 `Packages` index and fails when a package is absent or transitional (section `oldlibs`, or a single dependency on the same package at another branch). It also fails when the CUDA label has no `cuda-compat-<major>-<minor>` package in NVIDIA's ubuntu2404 repository, or when that package depends on a different driver branch:
 

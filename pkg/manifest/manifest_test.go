@@ -395,14 +395,18 @@ func minimalBuildDoc() map[string]any {
 		},
 		"packer_plugins": map[string]any{
 			"qemu": map[string]any{
-				"source":             "github.com/hashicorp/qemu",
-				"version":            "1.1.1",
-				"sha256_linux_amd64": strings.Repeat("d", 64),
+				"source":                 "github.com/hashicorp/qemu",
+				"archive_linux_amd64":    "https://example.com/qemu_{version}.zip",
+				"version":                "1.1.1",
+				"sha256_linux_amd64":     strings.Repeat("d", 64),
+				"zip_sha256_linux_amd64": strings.Repeat("a", 64),
 			},
 			"proxmox": map[string]any{
-				"source":             "github.com/hashicorp/proxmox",
-				"version":            "1.2.1",
-				"sha256_linux_amd64": strings.Repeat("e", 64),
+				"source":                 "github.com/hashicorp/proxmox",
+				"archive_linux_amd64":    "https://example.com/proxmox_{version}.zip",
+				"version":                "1.2.1",
+				"sha256_linux_amd64":     strings.Repeat("e", 64),
+				"zip_sha256_linux_amd64": strings.Repeat("f", 64),
 			},
 		},
 	}

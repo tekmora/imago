@@ -128,7 +128,8 @@ A release tag and the weekly schedule build `base-generic`, `docker-generic` and
 
 ### Prerequisites
 
-- [Packer](https://developer.hashicorp.com/packer/install) $\ge$ 1.9.0
+- [Packer](https://developer.hashicorp.com/packer/install) 1.16.3, the exact release `packer/versions.pkr.hcl` requires
+- Python 3 and curl, which `make init` uses to install the pinned Packer plugins
 - [QEMU](https://www.qemu.org/) with KVM support (`qemu-system-x86_64`)
 - ShellCheck, Shfmt, and Yamllint
 - Codespell and Ruff at the versions of the lint lock: `pip install --require-hashes -r .github/requirements/lint.txt`
