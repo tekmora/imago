@@ -16,8 +16,10 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# Win32 process creation flag; the subprocess module does not export it.
+# Win32 constants that Python does not export: a process creation flag, a job limit and its information class.
 _CREATE_SUSPENDED = 0x4
+_KILL_ON_JOB_CLOSE = 0x2000
+_EXTENDED_LIMIT_CLASS = 9
 
 
 def _find_bash() -> Path | None:
@@ -586,11 +588,41 @@ def posix_path(path: Path) -> str:
     return str(path.resolve())
 
 
+class _BasicLimits(ctypes.Structure):
+    """JOBOBJECT_BASIC_LIMIT_INFORMATION of winnt.h."""
+
+    _fields_ = [
+        ("PerProcessUserTimeLimit", ctypes.c_int64),
+        ("PerJobUserTimeLimit", ctypes.c_int64),
+        ("LimitFlags", ctypes.c_uint32),
+        ("MinimumWorkingSetSize", ctypes.c_size_t),
+        ("MaximumWorkingSetSize", ctypes.c_size_t),
+        ("ActiveProcessLimit", ctypes.c_uint32),
+        ("Affinity", ctypes.c_size_t),
+        ("PriorityClass", ctypes.c_uint32),
+        ("SchedulingClass", ctypes.c_uint32),
+    ]
+
+
+class _ExtendedLimits(ctypes.Structure):
+    """JOBOBJECT_EXTENDED_LIMIT_INFORMATION of winnt.h."""
+
+    _fields_ = [
+        ("BasicLimitInformation", _BasicLimits),
+        ("IoInfo", ctypes.c_uint64 * 6),
+        ("ProcessMemoryLimit", ctypes.c_size_t),
+        ("JobMemoryLimit", ctypes.c_size_t),
+        ("PeakProcessMemoryUsed", ctypes.c_size_t),
+        ("PeakJobMemoryUsed", ctypes.c_size_t),
+    ]
+
+
 def _kernel32() -> ctypes.CDLL:
     """Load kernel32 with the signatures of the job calls, so a 64-bit handle is not cut to 32 bits."""
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
     kernel32.CreateJobObjectW.restype = ctypes.c_void_p
+    kernel32.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
     kernel32.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
     kernel32.TerminateJobObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
     kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
@@ -603,12 +635,19 @@ def _open_windows_job(process: subprocess.Popen[str]) -> int:
     Git Bash starts a command through a helper process that exits at once. The command's parent
     is then gone, so `taskkill /T` does not find it, and it keeps the output pipes open. Its
     bash.exe is itself a launcher, so a process that already runs could start a child outside the job.
+    Closing the handle ends every process in the job, so no way out of the caller leaves one behind.
     """
     kernel32 = _kernel32()
     job = kernel32.CreateJobObjectW(None, None)
     if not job:
         raise ctypes.WinError(ctypes.get_last_error())
+    limits = _ExtendedLimits()
+    limits.BasicLimitInformation.LimitFlags = _KILL_ON_JOB_CLOSE
     try:
+        if not kernel32.SetInformationJobObject(
+            job, _EXTENDED_LIMIT_CLASS, ctypes.byref(limits), ctypes.sizeof(limits)
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
         if not kernel32.AssignProcessToJobObject(job, int(process._handle)):
             raise ctypes.WinError(ctypes.get_last_error())
         _resume_windows_process(int(process._handle))
@@ -654,8 +693,7 @@ def _kill_process_group(process: subprocess.Popen[str], job: int | None = None) 
         if job is not None:
             _end_windows_job(job)
     finally:
-        with contextlib.suppress(OSError):
-            process.kill()
+        process.kill()
     return False
 
 

@@ -99,6 +99,10 @@ class _FakeProcess:
         self._events.append("process.kill")
 
 
+# Information class 9 and the size of its structure in the 64-bit winnt.h.
+LIMIT_CALL = ("limit", 9, 144)
+
+
 class _FakeWindows:
     """Record the job calls; the call named by fail reports an error."""
 
@@ -109,6 +113,10 @@ class _FakeWindows:
     def CreateJobObjectW(self, _security: None, _name: None) -> int:  # noqa: N802
         self._events.append("create")
         return 77
+
+    def SetInformationJobObject(self, _job: int, info_class: int, _limits: object, size: int) -> int:  # noqa: N802
+        self._events.append(("limit", info_class, size))
+        return int(self._fail != "limit")
 
     def AssignProcessToJobObject(self, _job: int, _handle: int) -> int:  # noqa: N802
         self._events.append("assign")
@@ -691,9 +699,10 @@ class TestProvisionersExecution:
     @pytest.mark.parametrize(
         ("fail", "expected"),
         [
-            ("", ["create", "assign", "resume"]),
-            ("assign", ["create", "assign", ("close", 77)]),
-            ("resume", ["create", "assign", "resume", ("close", 77)]),
+            ("", ["create", LIMIT_CALL, "assign", "resume"]),
+            ("limit", ["create", LIMIT_CALL, ("close", 77)]),
+            ("assign", ["create", LIMIT_CALL, "assign", ("close", 77)]),
+            ("resume", ["create", LIMIT_CALL, "assign", "resume", ("close", 77)]),
         ],
     )
     def test_process_runs_only_once_it_is_in_the_job(
@@ -713,6 +722,50 @@ class TestProvisionersExecution:
         else:
             assert mock_runner._open_windows_job(process) == 77  # type: ignore[arg-type]
         assert events == expected
+
+    def test_failed_job_setup_kills_the_suspended_process(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        events: list[object] = []
+        process = _FakeProcess(4321, events)
+        process.wait = lambda timeout: events.append(("wait", timeout))  # type: ignore[attr-defined]
+
+        def failing_open(_process: object) -> int:
+            raise OSError("planted")
+
+        monkeypatch.setattr(mock_runner.sys, "platform", "win32")
+        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
+        monkeypatch.setattr(mock_runner, "_open_windows_job", failing_open)
+        with pytest.raises(OSError, match="planted"):
+            mock_runner._communicate(process, 1)  # type: ignore[arg-type]
+        assert events == ["process.kill", ("wait", 5)]
+
+    def test_failed_kill_is_reported(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def failing_kill() -> None:
+            raise PermissionError("planted")
+
+        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
+        process = _FakeProcess(4321, [])
+        process.kill = failing_kill  # type: ignore[method-assign]
+        original = KeyboardInterrupt()
+        mock_runner._end_after(original, process, None)  # type: ignore[arg-type]
+        assert original.__notes__ == ["cleanup failed: PermissionError('planted')"]
+
+    @pytest.mark.parametrize(("platform", "flags"), [("win32", 0x4), ("linux", 0)])
+    def test_only_windows_starts_the_shell_suspended(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str, flags: int
+    ) -> None:
+        started: list[object] = []
+
+        def record(_cmd: list[str], **kwargs: object) -> None:
+            started.append(kwargs["creationflags"])
+            raise OSError("planted")
+
+        sandbox = MockSandbox(tmp_path)
+        monkeypatch.setattr(mock_runner, "BASH_BIN", Path(__file__))
+        monkeypatch.setattr(mock_runner.sys, "platform", platform)
+        monkeypatch.setattr(mock_runner.subprocess, "Popen", record)
+        with pytest.raises(OSError, match="planted"):
+            sandbox.run_script(tmp_path / "script.sh")
+        assert started == [flags]
 
     @pytest.mark.skipif(not hasattr(os, "killpg"), reason="POSIX process-group signal requires os.killpg")
     def test_linux_kill_process_group_never_ends_a_job(self, monkeypatch: pytest.MonkeyPatch) -> None:
