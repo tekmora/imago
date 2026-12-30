@@ -320,11 +320,13 @@ modprobe() {
 }
 export -f modprobe
 
-nvidia-ctk() {
-  echo "nvidia-ctk $*" >> "$SANDBOX_ROOT/journal_cmds.log"
-  mock_status nvidia-ctk
-}
-export -f nvidia-ctk
+if [ -z "${MOCK_NO_NVIDIA_CTK:-}" ]; then
+  nvidia-ctk() {
+    echo "nvidia-ctk $*" >> "$SANDBOX_ROOT/journal_cmds.log"
+    mock_status nvidia-ctk
+  }
+  export -f nvidia-ctk
+fi
 
 containerd() {
   echo "containerd $*" >> "$SANDBOX_ROOT/journal_cmds.log"

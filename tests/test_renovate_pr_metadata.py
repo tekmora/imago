@@ -17,25 +17,17 @@ from typing import Any
 
 import pytest
 
+from tests.harness.strict_json import load_strict_json, reject_duplicate_keys
+
 ROOT = Path(__file__).resolve().parent.parent
 RENOVATE_PATH = ROOT / "renovate.json"
 WORKFLOW_PATH = ROOT / ".github" / "workflows" / "pr-project-gate.yml"
 LABEL_AREA_TIER_PATTERN = re.compile(r"^(tier|area)/")
 
 
-def reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    """Build a dictionary from key-value pairs, refusing duplicate keys."""
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"duplicate key in JSON: {key!r}")
-        result[key] = value
-    return result
-
-
 def load_renovate_config(path: Path = RENOVATE_PATH) -> dict[str, Any]:
     """Load renovate.json with strict duplicate key rejection."""
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicate_keys)
+    return load_strict_json(path)
 
 
 def parse_gate_regexes(workflow_path: Path = WORKFLOW_PATH) -> tuple[re.Pattern[str], re.Pattern[str]]:

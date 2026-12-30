@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 import yaml
 
-from tests.test_renovate_pr_metadata import reject_duplicate_keys
+from tests.harness.strict_json import reject_duplicate_keys
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"

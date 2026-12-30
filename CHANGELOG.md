@@ -118,6 +118,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Provisioner steps that several scripts repeated now have one script each; a built image holds the same packages and files. `45-cdebug.sh` installs cdebug after `40-docker-runtime.sh`, `41-podman-runtime.sh` and `50-k8s-runtime.sh`. `29-gpu-nvidia-toolkit-repository.sh` sets up the NVIDIA Container Toolkit repository before `33`–`37`. `38-gpu-nvidia-cdi.sh` generates the CDI specification after `33`–`35`. The two CI tools that call HTTPS services share `tools/ci/https_opener.py`, which refuses a redirect to another scheme by name and sends a User-Agent per tool, and the tests share `tests/harness/strict_json.py`.
 - `aegis-build.yml` and its operator page name the Aegis-OS repository at `tekmora/Aegis-OS` instead of its former organisation.
 - Update the QEMU plugin to 1.1.8, with the digests of its archive and binary.
 - Packer 1.16.3: `versions.json` holds the new version with the vendor's linux/amd64 zip digest and the digest of the binary inside it, and `packer/versions.pkr.hcl` requires the same version. Its built-in `null` builder no longer supports DSA SSH keys; no template here uses one.

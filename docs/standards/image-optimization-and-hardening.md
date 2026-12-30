@@ -118,7 +118,7 @@ Following insights from the container ecosystem and [`pditommaso/awesome-contain
    - High-performance `crun` is pre-baked and configured in containerd as an alternative `RuntimeClass`, cutting container startup latency by 2–3x and reducing resident memory overhead from ~25MB to ~4MB per container.
 2. **Zero-Footprint Troubleshooting (`cdebug`)**:
    - Production images strictly avoid bundling debugging utilities (`gdb`, `strace`, `tcpdump`, `curl`, `netshoot`) into container base layers.
-   - Instead, the host operating system provides `cdebug` (`/usr/local/bin/cdebug`), enabling operators to attach ephemeral troubleshooting toolkits into any running container or Pod namespace on-demand without image modification.
+   - Instead, `packer/provisioners/45-cdebug.sh` (listed directly after `40-docker-runtime.sh`, `41-podman-runtime.sh`, and `50-k8s-runtime.sh`) installs `cdebug` (`/usr/local/bin/cdebug`), enabling operators to attach ephemeral troubleshooting toolkits into any running container or Pod namespace on-demand without image modification.
 3. **Lazy-Pulling Snapshotter & HPC Sandboxing (`stargz-snapshotter` & `enroot`)**:
    - `stargz-snapshotter` is registered as an opt-in proxy plugin in containerd (`[proxy_plugins.stargz]`) across Kubernetes and AI inference images, enabling on-demand block streaming for eStargz images while overlayfs remains the default.
    - NVIDIA `enroot` is installed on `base-nvidia-datacenter` and `ai-infer-nvidia-*` for rootless, unprivileged user-space container sandboxing with native GPU driver integration.

@@ -9,7 +9,7 @@
 
 Homelab operators frequently encounter a difficult trade-off: rigid, heavyweight ISO appliances (e.g. TurnKey Linux) that create port conflicts and lag upstream security updates, versus bare cloud images that require complex out-of-tree kernel modules, manual udev permissions, and intricate network stack tuning.
 
-The **Lusoris Tier 7 Appliances** solve this by delivering hardened, pre-baked appliances optimized for containerized homelab services while maintaining the zero-bloat, fast-boot invariants of the Lusoris forge.
+The **Lusoris Tier 7 Appliances** solve this by delivering hardened, pre-baked appliances optimized for containerized homelab services (`40-docker-runtime.sh` followed by `45-cdebug.sh` on `appliance-vision-nvr`, `appliance-media-server`, `appliance-ci-runner`, and `appliance-game-server`) while maintaining the zero-bloat, fast-boot invariants of the Lusoris forge.
 
 ```mermaid
 flowchart TD

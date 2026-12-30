@@ -24,7 +24,7 @@ Designed after modern declarative OS architectures (such as Flatcar and Talos Li
 - **Systemd Strict System Protection**: Configures systemd managers (`DefaultProtectSystem=strict`, `DefaultProtectHome=read-only`, `DefaultPrivateTmp=yes`) to lock down core system directories against runtime modification.
 - **Volatile In-Memory Directories**: Mounts `/tmp` and `/var/tmp` on RAM-backed `tmpfs` (`rw,nosuid,nodev,noexec,relatime,size=2G`), ensuring transient build artifacts and temporary files vanish on reboot.
 - **Sealed Package Updates**: Disables unattended background package updates (`APT::Periodic::Update-Package-Lists "0"`). Operating system upgrades follow an immutable image replacement cycle rather than in-place apt mutations.
-- **Container Device Interface (CDI)**: Pre-configures `/etc/cdi` and `/var/run/cdi` for declarative, vendor-neutral hardware acceleration passthrough.
+- **Container Device Interface (CDI) & Diagnostics**: Pre-configures `/etc/cdi` and `/var/run/cdi` for declarative, vendor-neutral hardware acceleration passthrough, and runs `45-cdebug.sh` directly after `40-docker-runtime.sh` (`cloudnative-generic`, `cloudnative-pg`) or `50-k8s-runtime.sh` (`cloudnative-k8s`).
 
 ### 2. CNCF Storage Protocols & Fabrics (`cloudnative-storage`)
 

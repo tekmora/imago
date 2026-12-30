@@ -2,7 +2,7 @@
 # Copyright 2026 Lusoris
 # 41-podman-runtime.sh — Install Podman 5.x, Buildah, Skopeo, and Quadlet systemd support
 # Configures daemonless, rootless container stack with automated Quadlet generators.
-# Consumes CRUN_VERSION and CDEBUG_VERSION from versions.json.
+# Consumes CRUN_VERSION from versions.json.
 # Complies with NASA/JPL Power of 10: short functions (<= 60 lines), checked returns.
 set -euo pipefail
 
@@ -49,30 +49,10 @@ configure_quadlet_and_rootless() {
   sudo chown -R ubuntu:ubuntu /home/ubuntu/.config
 }
 
-install_cdebug() {
-  local version="${CDEBUG_VERSION:?CDEBUG_VERSION must come from versions.json}"
-  local arch
-  arch=$(uname -m)
-  case "${arch}" in
-    x86_64) arch="amd64" ;;
-    aarch64 | arm64) arch="arm64" ;;
-    *) return 0 ;;
-  esac
-  echo "==> Installing cdebug v${version} for zero-footprint diagnostics..."
-  # The release asset carries no version in its name: cdebug_linux_amd64.tar.gz.
-  local url="https://github.com/iximiuz/cdebug/releases/download/v${version}/cdebug_linux_${arch}.tar.gz"
-  if ! curl -fsSL --max-time 30 "${url}" | sudo tar -xz -C /usr/local/bin cdebug; then
-    echo "==> cdebug ${version} could not be installed from ${url}" >&2
-    return 1
-  fi
-  sudo chmod 755 /usr/local/bin/cdebug
-}
-
 main() {
   install_podman_packages
   verify_crun_version
   configure_quadlet_and_rootless
-  install_cdebug
   echo "==> 41-podman-runtime: Complete."
 }
 

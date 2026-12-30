@@ -27,9 +27,10 @@ Includes Mesa Gallium `radeonsi` VA-API, RADV Vulkan drivers, AMDGPU DRM runtime
 
 ### `base-nvidia-*`
 
-Segregated into four hardware generations and datacenter:
+Segregated into four hardware generations and datacenter (`29-gpu-nvidia-toolkit-repository.sh` configures the NVIDIA Container Toolkit apt repository before each `33`–`37` driver script, and `38-gpu-nvidia-cdi.sh` generates `/etc/cdi/nvidia.yaml` after `33`–`35`):
 
 - `base-nvidia-legacy`: NVIDIA 580 driver branch for Pascal and Volta (`sm_60`, `sm_70`).
 - `base-nvidia-mainstream`: NVIDIA 595 driver branch for Turing and Ampere (`sm_75`, `sm_80`, `sm_86`).
+- `base-nvidia-modern`: NVIDIA 620 driver branch for Ada Lovelace and Hopper (`sm_89`, `sm_90`).
 - `base-nvidia-bleeding`: NVIDIA 620 driver branch for Blackwell (`sm_100`, `sm_120`, RTX 5090, B200).
 - `base-nvidia-datacenter`: NVIDIA Open Kernel Modules, Fabric Manager, and NVIDIA Enroot for Hopper and Blackwell multi-GPU NVLink meshes. Uses `KERNEL_PROFILE=baremetal`.
