@@ -29,6 +29,7 @@ URL = "https://example.com/9.8.7/qemu_9.8.7.zip"
 
 # Installs like packer: the binary under its source path with a checksum file beside it.
 STUB = """#!/bin/sh
+[ -n "$PACKER_PLUGIN_PATH" ] || exit 65
 echo "$@" >> "$PACKER_PLUGIN_PATH/calls"
 [ "$1 $2 $3 $4" = "plugins install --force --path" ] || exit 64
 mkdir -p "$PACKER_PLUGIN_PATH/$6"
@@ -114,6 +115,7 @@ def test_names_the_default_directory_to_packer(setup, tmp_path: Path, monkeypatc
         (None, [], "/example/home/.config/packer/plugins"),
         ("", [], "/example/home/.config/packer/plugins"),
         ("/example/p", [], "/example/p"),
+        ("/example/p$Z", [], "/example/p$Z"),
         (None, ["PACKER_PLUGIN_PATH="], "/example/home/.config/packer/plugins"),
         (None, ["PACKER_PLUGIN_PATH=/example/q"], "/example/q"),
     ],
