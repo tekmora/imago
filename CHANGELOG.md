@@ -119,7 +119,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Update the QEMU plugin to 1.1.8, with the digests of its archive and binary.
-- Packer 1.16.3: `versions.json` holds the new version with the vendor's linux/amd64 zip digest and the digest of the binary inside it, and `packer/versions.pkr.hcl` requires the same version. The release drops DSA SSH keys, which no template here uses.
+- Packer 1.16.3: `versions.json` holds the new version with the vendor's linux/amd64 zip digest and the digest of the binary inside it, and `packer/versions.pkr.hcl` requires the same version. Its built-in `null` builder no longer supports DSA SSH keys; no template here uses one.
 - On linux/amd64, `make init` installs both Packer plugins with `tools/ci/packer_plugins.py`: it downloads the archive addresses pinned in `versions.json`, refuses an archive or binary whose digest differs from the pin and no longer needs the vendor's release index, which answered 502 on 2026-12-30 while the QEMU plugin's releases on the forge held no assets. On platforms without pinned digests the tool compares only sources and versions, and `packer init` installs the plugins. The upstream source check asks for the archives instead of the release pages.
 - The Python test job stops at once if the Packer plugin installation fails.
 - A release stays a draft until its assets are signed (ADR-0040): release-please creates the draft and the tag, the tag push starts `release-matrix.yml`, and the last step of the signing job publishes the release. A failed flavor or signature leaves the draft in place for a re-run.
