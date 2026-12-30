@@ -182,6 +182,8 @@ class TestProvisionersExecution:
         assert res.returncode == 0, f"Script failed with stderr: {res.stderr}"
         assert (res.sandbox_root / "usr/share/keyrings/nvidia-container-toolkit-keyring.gpg").exists()
         assert "/etc/apt/sources.list.d/nvidia-container-toolkit.list" in res.files_created
+        keyring = "/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg"
+        assert res.find_commands("sed") == [f"sed s#deb https://#deb [signed-by={keyring}] https://#g"]
         curl_cmds = res.find_commands("curl")
         assert any("libnvidia-container/gpgkey" in cmd for cmd in curl_cmds)
         assert any("nvidia-container-toolkit.list" in cmd for cmd in curl_cmds)
@@ -244,6 +246,7 @@ class TestProvisionersExecution:
         )
         assert res.returncode == 0, res.stderr
         assert not res.find_commands("nvidia-ctk")
+        assert "nvidia-ctk" not in res.stderr, "38 tried to run a missing nvidia-ctk"
         assert "usermod -aG render,video ubuntu" in res.commands_log
 
     @pytest.mark.parametrize(

@@ -12,14 +12,18 @@ unpublished pin per kind and require the check to name it.
 from __future__ import annotations
 
 import copy
+import email.message
 import gzip
 import importlib.util
+import io
 import json
 import lzma
 import re
 import subprocess
 import sys
 import urllib.error
+import urllib.request
+import urllib.response
 from pathlib import Path
 
 import pytest
@@ -372,6 +376,39 @@ def test_shared_https_opener_refuses_invalid_user_agent(bad_agent: str) -> None:
 def test_shared_https_opener_boundary_custom_user_agent() -> None:
     opener = shared_https_opener.https_opener("x")
     assert opener.addheaders == [("User-Agent", "x")]
+
+
+def redirect_to(target: str, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Answer https://source.example/ with a 302 to target and any other address with 200; return the asked URLs."""
+    asked: list[str] = []
+
+    def https_open(_handler: object, request: urllib.request.Request) -> urllib.response.addinfourl:
+        asked.append(request.full_url)
+        headers = email.message.Message()
+        code = 302 if request.full_url == "https://source.example/" else 200
+        if code == 302:
+            headers["Location"] = target
+        response = urllib.response.addinfourl(io.BytesIO(b"body"), headers, request.full_url, code)
+        response.msg = "planted"  # type: ignore[attr-defined]
+        return response
+
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", https_open)
+    return asked
+
+
+@pytest.mark.parametrize("target", ["http://192.0.2.1/index", "ftp://192.0.2.1/index", "file:///etc/passwd"])
+def test_redirect_away_from_https_is_reported_as_a_missing_source(target: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The check lists the source with the redirect status, does not stop and never asks the other address."""
+    asked = redirect_to(target, monkeypatch)
+    urls = ["https://source.example/", "https://other.example/"]
+    assert upstream_sources.missing(urls, upstream_sources.http_status) == ["302 https://source.example/"]
+    assert asked == urls
+
+
+def test_redirect_within_https_is_followed(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = redirect_to("https://mirror.example/index", monkeypatch)
+    assert upstream_sources.http_status("https://source.example/") == 200
+    assert asked == ["https://source.example/", "https://mirror.example/index"]
 
 
 @pytest.mark.parametrize("flags", [[], ["-I"]], ids=["plain", "isolated"])

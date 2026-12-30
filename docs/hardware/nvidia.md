@@ -2,7 +2,7 @@
 
 To prevent driver incompatibilities, symbol conflicts, and runtime panics across disparate GPU microarchitectures, `imago` segments NVIDIA support into four distinct hardware generations plus a dedicated datacenter tier.
 
-All NVIDIA flavors configure the NVIDIA Container Toolkit apt repository via `packer/provisioners/29-gpu-nvidia-toolkit-repository.sh` before their generational driver script (`33`–`37`) and generate native Container Device Interface (CDI) specifications at `/etc/cdi/nvidia.yaml` (`packer/provisioners/38-gpu-nvidia-cdi.sh` after `33`–`35`; `36-gpu-nvidia-bleeding.sh` and `37-gpu-nvidia-modern.sh` also configure containerd CDI mode directly), providing seamless device pass-through across Docker, Podman, and containerd without wrapper runtimes.
+All NVIDIA flavors configure the NVIDIA Container Toolkit apt repository via `packer/provisioners/29-gpu-nvidia-toolkit-repository.sh` before their generational driver script (`33`–`37`) and try to generate native Container Device Interface (CDI) specifications at `/etc/cdi/nvidia.yaml` during the build (`packer/provisioners/38-gpu-nvidia-cdi.sh` after `33`–`35`; `36-gpu-nvidia-bleeding.sh` and `37-gpu-nvidia-modern.sh` also configure containerd CDI mode directly), providing seamless device pass-through across Docker, Podman, and containerd without wrapper runtimes. If `nvidia-ctk` is missing or fails there, the script leaves the file out and the build goes on.
 
 ---
 

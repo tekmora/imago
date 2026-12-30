@@ -4,7 +4,29 @@
 
 from __future__ import annotations
 
+import email.message
+import urllib.error
+import urllib.parse
 import urllib.request
+from typing import IO, override
+
+
+class HTTPSRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follow redirects to HTTPS only; any other scheme raises HTTPError with the status of the redirect."""
+
+    @override
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: email.message.Message,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            raise urllib.error.HTTPError(req.full_url, code, f"redirect to {newurl} refused, not HTTPS", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def https_opener(user_agent: str) -> urllib.request.OpenerDirector:
@@ -17,7 +39,7 @@ def https_opener(user_agent: str) -> urllib.request.OpenerDirector:
     opener = urllib.request.OpenerDirector()
     for handler in (
         urllib.request.HTTPSHandler(),
-        urllib.request.HTTPRedirectHandler(),
+        HTTPSRedirectHandler(),
         urllib.request.HTTPDefaultErrorHandler(),
         urllib.request.HTTPErrorProcessor(),
         urllib.request.UnknownHandler(),
