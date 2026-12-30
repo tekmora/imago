@@ -317,8 +317,11 @@ class TestFlavorsIntegrity:
         entry = '"${path.root}/provisioners/45-cdebug.sh",'
         assert entry in block.split("\nbuild {", 1)[0]
         pipelines = packer_pipelines(head + name + block.replace(entry, marker.format(entry), 1))
-        assert "45-cdebug.sh" not in pipelines["docker-generic"]
-        assert any(":docker-generic:" in e for e in check_shared_provisioner_wiring(pipelines, "planted"))
+        active = packer_pipelines(BUILDS_PKR.read_text(encoding="utf-8"))
+        want = active | {"docker-generic": [s for s in active["docker-generic"] if s != "45-cdebug.sh"]}
+        assert pipelines == want != active
+        errors = check_shared_provisioner_wiring(pipelines, "planted")
+        assert len(errors) == 1 and errors[0].startswith("planted:docker-generic: expected 45-cdebug.sh at")
 
     @pytest.mark.parametrize("marker", ["// {}", "/* {} */"])
     def test_commented_go_provisioners_line_is_not_active(self, marker: str) -> None:
@@ -328,8 +331,11 @@ class TestFlavorsIntegrity:
         assert line and '"45-cdebug.sh", ' in line.group(0)
         planted = marker.format(line.group(0)) + "\n" + line.group(0).replace('"45-cdebug.sh", ', "")
         pipelines = go_catalog_pipelines(head + flavor_id + block.replace(line.group(0), planted, 1))
-        assert "45-cdebug.sh" not in pipelines["docker-generic"]
-        assert any(":docker-generic:" in e for e in check_shared_provisioner_wiring(pipelines, "planted"))
+        active = go_catalog_pipelines(GO_FLAVORS.read_text(encoding="utf-8"))
+        want = active | {"docker-generic": [s for s in active["docker-generic"] if s != "45-cdebug.sh"]}
+        assert pipelines == want != active
+        errors = check_shared_provisioner_wiring(pipelines, "planted")
+        assert len(errors) == 1 and errors[0].startswith("planted:docker-generic: expected 45-cdebug.sh at")
 
     def test_comment_markers_inside_strings_stay(self) -> None:
         """Boundary: a marker inside a quoted string is no comment, also after an escaped quote."""
