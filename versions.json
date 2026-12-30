@@ -72,8 +72,8 @@
     "packer_plugins": {
       "qemu": {
         "source": "github.com/hashicorp/qemu",
-        "version": "1.1.7",
-        "sha256_linux_amd64": "9ff1f3359f934eb87157b2293972145e420ea5aefa93a5af085cc6f18ae4f4ff"
+        "version": "1.1.8",
+        "sha256_linux_amd64": "7093fbbcfe8b2ace01ecb722a49c49a02187929f431c9a48188dc3c8132203d0"
       },
       "proxmox": {
         "source": "github.com/hashicorp/proxmox",

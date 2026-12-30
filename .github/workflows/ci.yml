@@ -323,12 +323,15 @@ jobs:
         if: github.event_name != 'pull_request' || steps.filter.outputs.test-python == 'true'
         with:
           version: ${{ steps.packer-pin.outputs.version }}
+      - name: Initialize Packer plugins
+        if: github.event_name != 'pull_request' || steps.filter.outputs.test-python == 'true'
+        working-directory: packer
+        run: packer init .
       - name: Install Dependencies
         if: github.event_name != 'pull_request' || steps.filter.outputs.test-python == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y shellcheck
-          cd packer && packer init . && cd ..
           pip install --require-hashes -r .github/requirements/test.txt
           # tests/test_python_lint_gate.py runs ruff on the files ruff.toml exempts.
           pip install --require-hashes -r .github/requirements/lint.txt

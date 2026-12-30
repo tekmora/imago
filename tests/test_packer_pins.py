@@ -207,3 +207,17 @@ def test_sha_validator_rejects_invalid_hex(invalid_sha: str) -> None:
     errors = check_sha_fields_valid_hex(test_shas)
     assert len(errors) == 1, f"Expected 1 error for {invalid_sha!r}, got {len(errors)}"
     assert "is not 64 lowercase hex characters" in errors[0]
+
+
+def test_plugin_failure_stops_python_setup() -> None:
+    """Keep plugin failures separate from the repository-relative pip install."""
+    workflow = yaml.safe_load((WORKFLOWS_DIR / "ci.yml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["test-python"]["steps"]
+    install = next(i for i, step in enumerate(steps) if ".github/requirements/test.txt" in step.get("run", ""))
+    assert install > 0
+    init = steps[install - 1]
+    assert init["run"].strip() == "packer init ."
+    assert init["working-directory"] == "packer"
+    assert init["if"] == steps[install]["if"]
+    assert not init.get("continue-on-error")
+    assert "working-directory" not in steps[install]
