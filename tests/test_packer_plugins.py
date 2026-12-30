@@ -37,6 +37,8 @@ cp "$5" "$PACKER_PLUGIN_PATH/$6/"
 sha256sum "$5" | cut -d" " -f1 | tr -d "\\n" > "$PACKER_PLUGIN_PATH/$6/$(basename "$5")_SHA256SUM"
 """
 
+runs_packer = pytest.mark.skipif(os.name == "nt", reason="Windows starts no #! script, so a stub packer cannot run")
+
 
 def archive(names: tuple[str, ...] = (NAME,), content: bytes = BINARY) -> bytes:
     buffer = io.BytesIO()
@@ -57,8 +59,6 @@ def packer_config(*requirements: str) -> str:
 
 @pytest.fixture
 def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    if os.name == "nt":
-        pytest.skip("Windows starts no #! script, so a stub packer cannot run")
     plugins = tmp_path / "plugins"
     plugins.mkdir()
     monkeypatch.setenv("PACKER_PLUGIN_PATH", str(plugins))
@@ -84,6 +84,7 @@ def refuse(url: str) -> bytes:
     raise AssertionError(f"unexpected download of {url}")
 
 
+@runs_packer
 def test_installs_the_pinned_archive_once(setup, capsys: pytest.CaptureFixture[str]) -> None:
     args, plugins = setup
     asked: list[str] = []
@@ -100,6 +101,7 @@ def test_installs_the_pinned_archive_once(setup, capsys: pytest.CaptureFixture[s
     assert "already installed" in capsys.readouterr().out
 
 
+@runs_packer
 def test_names_the_default_directory_to_packer(setup, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     args, _ = setup
     monkeypatch.delenv("PACKER_PLUGIN_PATH")
@@ -142,6 +144,7 @@ def test_make_gives_every_packer_call_one_directory(
     assert shown.stdout.strip() == expected
 
 
+@runs_packer
 def test_replaces_an_installed_binary_with_another_digest(setup) -> None:
     args, plugins = setup
     assert packer_plugins.main(args, fetch=lambda _: archive()) == 0
@@ -196,6 +199,7 @@ def test_refuses_a_repeated_manifest_key(setup, capsys: pytest.CaptureFixture[st
     assert "repeats a key" in capsys.readouterr().err
 
 
+@runs_packer
 def test_reports_a_failed_packer_install(setup, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     args, _ = setup
     (tmp_path / "packer").write_text("#!/bin/sh\necho planted >&2\nexit 3\n", encoding="utf-8")
@@ -262,6 +266,7 @@ def test_refuses_another_form_of_the_packer_version_file(
 
 @pytest.mark.parametrize("value", [None, "", "A" * 64])
 @pytest.mark.parametrize("field", ["sha256_linux_amd64", "zip_sha256_linux_amd64", "archive_linux_amd64"])
+@runs_packer
 def test_refuses_an_invalid_pin_beside_an_installed_plugin(
     setup, field: str, value: str | None, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -273,6 +278,7 @@ def test_refuses_an_invalid_pin_beside_an_installed_plugin(
 
 
 @pytest.mark.parametrize("suffix", ["", "_SHA256SUM"])
+@runs_packer
 def test_replaces_a_linked_file_and_keeps_its_target(setup, tmp_path: Path, suffix: str) -> None:
     args, plugins = setup
     assert packer_plugins.main(args, fetch=lambda _: archive()) == 0
@@ -285,6 +291,7 @@ def test_replaces_a_linked_file_and_keeps_its_target(setup, tmp_path: Path, suff
     assert target.read_bytes() == content
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows creates a symlink only with an extra right")
 def test_refuses_a_linked_plugin_folder(setup, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     args, plugins = setup
     outside = tmp_path / "outside"
@@ -324,6 +331,7 @@ def test_refuses_a_pin_that_leaves_the_plugin_directory(
         "https://example.com/\x00{version}.zip",
     ],
 )
+@runs_packer
 def test_refuses_a_malformed_archive_address(setup, address: str) -> None:
     args, _ = setup
     assert packer_plugins.main(args, fetch=lambda _: archive()) == 0
@@ -341,6 +349,7 @@ def test_the_repository_pins_the_required_plugins() -> None:
     packer_plugins.check_pins(plugins, (ROOT / "packer" / "versions.pkr.hcl").read_text(encoding="utf-8"))
 
 
+@runs_packer
 def test_a_failed_download_keeps_the_installed_binary(setup) -> None:
     args, plugins = setup
     assert packer_plugins.main(args, fetch=lambda _: archive()) == 0

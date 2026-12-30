@@ -99,6 +99,31 @@ class _FakeProcess:
         self._events.append("process.kill")
 
 
+class _FakeWindows:
+    """Record the job calls; the call named by fail reports an error."""
+
+    def __init__(self, events: list[object], fail: str = "") -> None:
+        self._events = events
+        self._fail = fail
+
+    def CreateJobObjectW(self, _security: None, _name: None) -> int:  # noqa: N802
+        self._events.append("create")
+        return 77
+
+    def AssignProcessToJobObject(self, _job: int, _handle: int) -> int:  # noqa: N802
+        self._events.append("assign")
+        return int(self._fail != "assign")
+
+    def CloseHandle(self, handle: int) -> int:  # noqa: N802
+        self._events.append(("close", handle))
+        return 1
+
+    def resume(self, _handle: int) -> None:
+        self._events.append("resume")
+        if self._fail == "resume":
+            raise OSError("planted")
+
+
 class TestProvisionersExecution:
     def test_00_base_strip_execution(self, tmp_path: Path, require_bash) -> None:
         """Verify 00-base-strip.sh executes cleanly, purges snapd, and hardens OpenSSH."""
@@ -593,14 +618,16 @@ class TestProvisionersExecution:
     @pytest.mark.skipif(sys.platform != "win32", reason="job objects exist only on Windows")
     def test_win32_sandbox_timeout_ends_orphaned_children(self, tmp_path: Path, require_bash) -> None:
         """Git Bash children have no living parent; the timeout must end them and must not wait for them."""
-        late = tmp_path / "late"
+        started, late = tmp_path / "started", tmp_path / "late"
         script = tmp_path / "blocking.sh"
-        script.write_text(f'(sleep 6; echo late > "{late.as_posix()}") &\nsleep 30\n', encoding="utf-8", newline="\n")
+        child = f'echo started > "{started.as_posix()}"; sleep 8; echo late > "{late.as_posix()}"'
+        script.write_text(f"({child}) &\nsleep 30\n", encoding="utf-8", newline="\n")
         start = time.monotonic()
         with pytest.raises(subprocess.TimeoutExpired):
-            MockSandbox(tmp_path / "sandbox").run_script(script, timeout=2)
-        assert time.monotonic() - start < 5, "a surviving child kept the output pipes open"
-        time.sleep(max(0.0, start + 8 - time.monotonic()))
+            MockSandbox(tmp_path / "sandbox").run_script(script, timeout=4)
+        assert time.monotonic() - start < 7, "a surviving child kept the output pipes open"
+        assert started.exists(), "the background child never ran, so its end proves nothing"
+        time.sleep(max(0.0, start + 14 - time.monotonic()))
         assert not late.exists(), "a background child survived the sandbox timeout"
 
     @pytest.mark.parametrize(("job", "expected"), [(77, [("job", 77), "process.kill"]), (None, ["process.kill"])])
@@ -626,6 +653,66 @@ class TestProvisionersExecution:
         with pytest.raises(OSError, match="planted"):
             mock_runner._kill_process_group(_FakeProcess(4321, events), 77)  # type: ignore[arg-type]
         assert events == ["process.kill"]
+
+    @pytest.mark.parametrize("original", [subprocess.TimeoutExpired("bash", 1), KeyboardInterrupt()])
+    @pytest.mark.parametrize("stage", ["job", "wait"])
+    def test_failed_cleanup_is_a_note_on_the_original_exception(
+        self, monkeypatch: pytest.MonkeyPatch, original: BaseException, stage: str
+    ) -> None:
+        """A cleanup that fails must not hide why the sandbox ended."""
+        events: list[object] = []
+        kernel32 = _FakeWindows(events)
+        monkeypatch.setattr(mock_runner.sys, "platform", "win32")
+        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
+        monkeypatch.setattr(mock_runner, "_kernel32", lambda: kernel32)
+        monkeypatch.setattr(mock_runner, "_open_windows_job", lambda _process: 77)
+
+        def end_job(_job: int) -> None:
+            if stage == "job":
+                raise OSError("planted")
+
+        monkeypatch.setattr(mock_runner, "_end_windows_job", end_job)
+        process = _FakeProcess(4321, events)
+        outcomes: list[BaseException] = [original, subprocess.TimeoutExpired("planted", 5)]
+
+        def ended(timeout: float) -> tuple[str, str]:
+            raise outcomes.pop(0)
+
+        process.communicate = process.wait = ended  # type: ignore[attr-defined]
+        with pytest.raises(type(original)) as caught:
+            mock_runner._communicate(process, 1)  # type: ignore[arg-type]
+        assert caught.value is original
+        assert len(original.__notes__) == 1
+        assert "cleanup failed" in original.__notes__[0]
+        assert "planted" in original.__notes__[0]
+        assert events == ["process.kill", ("close", 77)]
+        del original.__notes__
+
+    @pytest.mark.parametrize(
+        ("fail", "expected"),
+        [
+            ("", ["create", "assign", "resume"]),
+            ("assign", ["create", "assign", ("close", 77)]),
+            ("resume", ["create", "assign", "resume", ("close", 77)]),
+        ],
+    )
+    def test_process_runs_only_once_it_is_in_the_job(
+        self, monkeypatch: pytest.MonkeyPatch, fail: str, expected: list[object]
+    ) -> None:
+        events: list[object] = []
+        windows = _FakeWindows(events, fail)
+        monkeypatch.setattr(mock_runner, "_kernel32", lambda: windows)
+        monkeypatch.setattr(mock_runner, "_resume_windows_process", windows.resume)
+        monkeypatch.setattr(mock_runner.ctypes, "get_last_error", lambda: 5, raising=False)
+        monkeypatch.setattr(mock_runner.ctypes, "WinError", lambda code: OSError(code, "planted"), raising=False)
+        process = _FakeProcess(4321, events)
+        process._handle = 9  # type: ignore[attr-defined]
+        if fail:
+            with pytest.raises(OSError, match="planted"):
+                mock_runner._open_windows_job(process)  # type: ignore[arg-type]
+        else:
+            assert mock_runner._open_windows_job(process) == 77  # type: ignore[arg-type]
+        assert events == expected
 
     @pytest.mark.skipif(not hasattr(os, "killpg"), reason="POSIX process-group signal requires os.killpg")
     def test_linux_kill_process_group_never_ends_a_job(self, monkeypatch: pytest.MonkeyPatch) -> None:

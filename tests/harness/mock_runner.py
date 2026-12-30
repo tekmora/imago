@@ -16,6 +16,9 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# Win32 process creation flag; the subprocess module does not export it.
+_CREATE_SUSPENDED = 0x4
+
 
 def _find_bash() -> Path | None:
     # Windows keeps the WSL launcher as bash.exe in System32. It sees neither the Windows
@@ -595,20 +598,34 @@ def _kernel32() -> ctypes.CDLL:
 
 
 def _open_windows_job(process: subprocess.Popen[str]) -> int:
-    """Put process in a new job object, which every child it starts from now on inherits.
+    """Put the suspended process in a new job object, which every child inherits, then let it run.
 
     Git Bash starts a command through a helper process that exits at once. The command's parent
-    is then gone, so `taskkill /T` does not find it, and it keeps the output pipes open.
+    is then gone, so `taskkill /T` does not find it, and it keeps the output pipes open. Its
+    bash.exe is itself a launcher, so a process that already runs could start a child outside the job.
     """
     kernel32 = _kernel32()
     job = kernel32.CreateJobObjectW(None, None)
     if not job:
         raise ctypes.WinError(ctypes.get_last_error())
-    if not kernel32.AssignProcessToJobObject(job, int(process._handle)) and process.poll() is None:
-        error = ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not kernel32.AssignProcessToJobObject(job, int(process._handle)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        _resume_windows_process(int(process._handle))
+    except BaseException:
         kernel32.CloseHandle(job)
-        raise error
+        raise
     return job
+
+
+def _resume_windows_process(handle: int) -> None:
+    """Resume a process started suspended; Popen closes the thread handle that ResumeThread needs."""
+    ntdll = ctypes.WinDLL("ntdll")
+    ntdll.NtResumeProcess.argtypes = [ctypes.c_void_p]
+    ntdll.NtResumeProcess.restype = ctypes.c_long
+    status = ntdll.NtResumeProcess(handle)
+    if status < 0:
+        raise OSError(f"NtResumeProcess failed with status {status & 0xFFFFFFFF:#010x}")
 
 
 def _end_windows_job(job: int) -> None:
@@ -642,6 +659,18 @@ def _kill_process_group(process: subprocess.Popen[str], job: int | None = None) 
     return False
 
 
+def _end_after(exc: BaseException, proc: subprocess.Popen[str], job: int | None) -> None:
+    """End proc with its children because of exc; a failed cleanup becomes a note on exc, never replaces it."""
+    try:
+        grouped = _kill_process_group(proc, job)
+        if isinstance(exc, subprocess.TimeoutExpired) and not grouped and sys.platform == "win32":
+            exc.stdout, exc.stderr = proc.communicate(timeout=5)
+        else:
+            proc.wait(timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as failure:
+        exc.add_note(f"cleanup failed: {failure!r}")
+
+
 def _communicate(proc: subprocess.Popen[str], timeout: float) -> tuple[str, str]:
     """Return the output of proc; on a timeout or an interrupt end it with its children and raise."""
     job: int | None = None
@@ -649,14 +678,8 @@ def _communicate(proc: subprocess.Popen[str], timeout: float) -> tuple[str, str]
         if sys.platform == "win32":
             job = _open_windows_job(proc)
         return proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired as exc:
-        if not _kill_process_group(proc, job) and sys.platform == "win32":
-            exc.stdout, exc.stderr = proc.communicate(timeout=5)
-        else:
-            proc.wait(timeout=5)
-        raise
-    except BaseException:
-        _kill_process_group(proc, job)
+    except BaseException as exc:
+        _end_after(exc, proc, job)
         raise
     finally:
         if job is not None:
@@ -712,6 +735,7 @@ class MockSandbox:
             text=True,
             cwd=str(self.sandbox_root),
             start_new_session=hasattr(os, "killpg"),
+            creationflags=_CREATE_SUSPENDED if sys.platform == "win32" else 0,
         ) as proc:
             stdout, stderr = _communicate(proc, timeout)
 
