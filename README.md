@@ -142,9 +142,7 @@ git clone https://github.com/cordanaLLM/imago.git
 cd imago
 
 # Initialize plugins and run quality gates
-make init
-make lint
-make test
+make init && make lint && make test
 
 # Build images (or specify any flavor from FLAVORS.md)
 make build-base-generic        # Minimal hardened OS
@@ -155,6 +153,8 @@ make build-cloudnative-generic # Immutable container host (read-only root)
 make build-cloudnative-storage # CNCF storage appliance (NVMe-oF / ZFS)
 make build-ai-infer-nvidia     # AI inference appliance (vLLM / NUMA tuning)
 ```
+
+The Makefile keeps the Packer plugins in `~/.config/packer/plugins` unless `PACKER_PLUGIN_PATH` names another absolute path. Export that variable before calling `packer` directly if Packer's own configuration lives elsewhere, for example in an existing `~/.packer.d`.
 
 The `imago build --backend local` CLI also executes Packer after checking the installed toolchain pins from `versions.json`, then reports the run log, QCOW2 path and SHA256. Other backends refuse execution; `--dry-run` validates plans for every backend. See [local build flags and evidence](docs/tools/cli-mcp.md#24-local-builds-and-plan-validation-build).
 

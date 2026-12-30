@@ -74,10 +74,10 @@ def plugin_dir() -> pathlib.Path:
     return directory
 
 
-def run(command: list[str], timeout: int) -> None:
+def run(command: list[str], timeout: int, env: dict[str, str]) -> None:
     label = " ".join(command[:3])
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False, env=env)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise PluginError(f"{label}: {exc}") from exc
     if result.returncode != 0:
@@ -149,12 +149,14 @@ def is_installed(binary: pathlib.Path, digest: str) -> bool:
     return recorded == digest and hashlib.sha256(binary.read_bytes()).hexdigest() == digest
 
 
-def install(packer: str, source: str, name: str, content: bytes) -> None:
+def install(packer: str, directory: pathlib.Path, source: str, name: str, content: bytes) -> None:
+    # Without the variable Packer may pick another directory, such as an existing ~/.packer.d.
+    env = {**os.environ, "PACKER_PLUGIN_PATH": str(directory)}
     with tempfile.TemporaryDirectory(prefix="imago-packer-plugin-") as scratch:
         binary = pathlib.Path(scratch) / name
         binary.write_bytes(content)
         binary.chmod(0o755)
-        run([packer, "plugins", "install", "--force", "--path", str(binary), source], COMMAND_TIMEOUT_SECONDS)
+        run([packer, "plugins", "install", "--force", "--path", str(binary), source], COMMAND_TIMEOUT_SECONDS, env)
 
 
 def refuse_duplicate_keys(pairs: list[tuple[str, typing.Any]]) -> dict[str, typing.Any]:
@@ -205,7 +207,7 @@ def ensure_plugins(
             # Packer writes into existing files, through links and keeping their mode, so both go first.
             installed.unlink(missing_ok=True)
             checksum_file(installed).unlink(missing_ok=True)
-            install(packer, plugin["source"], name, content)
+            install(packer, directory, plugin["source"], name, content)
             if not is_installed(installed, digest):
                 raise PluginError(f"{label}: packer did not install the pinned binary into {directory}")
             print(f"{label}: installed")
