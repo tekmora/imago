@@ -349,3 +349,11 @@ def test_opener_has_no_handler_for_other_schemes() -> None:
     schemes = {name[: -len("_open")] for handler in opener.handlers for name in dir(handler) if name.endswith("_open")}
     assert "https" in schemes
     assert not schemes & {"file", "ftp", "http", "data"}
+
+
+def test_asks_for_the_plugin_archives() -> None:
+    urls = upstream_sources.source_urls(MANIFEST)
+    for name, plugin in MANIFEST["build"]["packer_plugins"].items():
+        archive = plugin["archive_linux_amd64"].replace("{version}", plugin["version"])
+        assert archive.endswith(".zip") and archive in urls
+        assert not [url for url in urls if f"packer-plugin-{name}/releases/tag" in url]

@@ -49,6 +49,7 @@ workflows: &workflows
 # ci.yml
 lint-packer:
   - *packer
+  - 'tools/ci/packer_plugins.py'
   - *workflows
 lint-shell:
   - *shell
@@ -68,6 +69,7 @@ test-python:
   - *workflows
   - '.github/requirements/**'
   - 'CHANGELOG.md'
+  - 'versions.schema.json'
   - 'renovate.json'
   - '.needs.yaml'
   - 'go.mod'

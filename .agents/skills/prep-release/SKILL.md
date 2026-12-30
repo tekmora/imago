@@ -13,21 +13,21 @@ Execute this checklist before merging release pull request or cutting new tag.
    Verify that `versions.json` is valid JSON and conforms to expected schema:
 
    ```bash
-   pytest tests/test_config.py::TestConfigIntegrity::test_versions_json_schema
+   pytest tests/test_manifest.py::TestManifestIntegrity::test_schema_conformance
    ```
 
 2. **Quality Gates Clean**:
    Ensure all local gates pass without warnings:
 
    ```bash
-   make lint
-   make test
+   export PACKER_PLUGIN_PATH="${PACKER_PLUGIN_PATH:-$HOME/.config/packer/plugins}"
+   make init && make lint && make test
    ```
 
 3. **Packer Validation Across Flavors**:
 
    ```bash
-   cd packer && packer init . && packer validate . && cd ..
+   (cd packer && packer validate .)
    ```
 
 4. **Documentation Freshness**:

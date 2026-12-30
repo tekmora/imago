@@ -16,11 +16,15 @@
 
 SHELL := /usr/bin/env bash
 PACKER := packer
+# Packer picks its plugin directory from several places; one value keeps init, validate and the builds on the same one.
+# `override` replaces an empty value given on the make command line as well; `value` keeps a dollar sign in a path.
+override export PACKER_PLUGIN_PATH := $(or $(value PACKER_PLUGIN_PATH),$(value HOME)/.config/packer/plugins)
 
 help: ## Show this help message
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-28s\033[0m %s\n", $$1, $$2}'
 
-init: ## Initialize Packer plugins
+init: ## Install the pinned Packer plugins and check them against packer/
+	@python3 -I tools/ci/packer_plugins.py --packer $(PACKER)
 	@cd packer && $(PACKER) init .
 
 fmt: ## Format Packer HCL configurations
