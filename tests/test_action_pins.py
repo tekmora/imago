@@ -236,7 +236,7 @@ def test_excepted_finding_passes_with_a_warning(stub, capsys):
     assert pins.main(stub.args) == 0
     out = capsys.readouterr().out
     assert "::warning file=.github/workflows/ci.yml,line=32::artipacked excepted until" in out
-    assert "0 finding(s) in .github/workflows, 1 excepted" in out
+    assert f"0 finding(s) in {Path('.github/workflows')}, 1 excepted" in out
 
 
 def test_exception_covers_only_its_audit(stub, capsys):

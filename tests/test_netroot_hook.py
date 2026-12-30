@@ -10,6 +10,7 @@ stand-ins for `/proc/cmdline`, `/dev/kmsg`, dracut's `die()` and the original
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -35,24 +36,28 @@ def hook_text(tmp_path_factory) -> str:
 
 
 def run_hook(hook_text: str, tmp_path: Path, cmdline: str, image: str | None = "root.squashfs"):
-    if shutil.which("sh") is None:
+    # Git for Windows keeps sh.exe beside bash.exe; from PowerShell it is not on PATH.
+    shell = str(GIT_BASH.with_name("sh.exe")) if os.name == "nt" else shutil.which("sh")
+    if shell is None:
         pytest.skip("no POSIX sh")
     (tmp_path / "root.squashfs").write_bytes(ROOT_BYTES)
     (tmp_path / "cmdline").write_text(cmdline + "\n", encoding="utf-8")
     (tmp_path / "kmsg").write_text("", encoding="utf-8")
-    (tmp_path / "lib.sh").write_text(f'die() {{ echo "DIE $*" >> "{tmp_path}/died"; exit 1; }}\n', encoding="utf-8")
+    (tmp_path / "lib.sh").write_text(
+        f'die() {{ echo "DIE $*" >> "{tmp_path.as_posix()}/died"; exit 1; }}\n', encoding="utf-8"
+    )
     orig = tmp_path / "orig.sh"
-    orig.write_text(f'#!/bin/sh\necho "ORIG $*" > "{tmp_path}/orig.out"\n', encoding="utf-8")
+    orig.write_text(f'#!/bin/sh\necho "ORIG $*" > "{tmp_path.as_posix()}/orig.out"\n', encoding="utf-8")
     orig.chmod(0o755)
     text = (
-        hook_text.replace("/proc/cmdline", str(tmp_path / "cmdline"))
-        .replace("/dev/kmsg", str(tmp_path / "kmsg"))
-        .replace("/lib/dracut-lib.sh", str(tmp_path / "lib.sh"))
-        .replace("/sbin/dmsquash-live-root.orig", str(orig))
+        hook_text.replace("/proc/cmdline", (tmp_path / "cmdline").as_posix())
+        .replace("/dev/kmsg", (tmp_path / "kmsg").as_posix())
+        .replace("/lib/dracut-lib.sh", (tmp_path / "lib.sh").as_posix())
+        .replace("/sbin/dmsquash-live-root.orig", orig.as_posix())
     )
     hook = tmp_path / "hook.sh"
-    hook.write_text(text, encoding="utf-8")
-    args = ["sh", str(hook)] + ([str(tmp_path / image)] if image else [])
+    hook.write_text(text, encoding="utf-8", newline="\n")
+    args = [shell, hook.as_posix()] + ([(tmp_path / image).as_posix()] if image else [])
     proc = subprocess.run(args, capture_output=True, text=True, timeout=30, check=False)
     died = tmp_path / "died"
     ran = tmp_path / "orig.out"
