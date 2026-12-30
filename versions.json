@@ -73,12 +73,16 @@
       "qemu": {
         "source": "github.com/hashicorp/qemu",
         "version": "1.1.7",
-        "sha256_linux_amd64": "9ff1f3359f934eb87157b2293972145e420ea5aefa93a5af085cc6f18ae4f4ff"
+        "sha256_linux_amd64": "9ff1f3359f934eb87157b2293972145e420ea5aefa93a5af085cc6f18ae4f4ff",
+        "zip_sha256_linux_amd64": "2da856928d658afadc210747337027492a9a7856c9914b8888c32a96034794f2",
+        "archive_linux_amd64": "https://releases.hashicorp.com/packer-plugin-qemu/{version}/packer-plugin-qemu_{version}_linux_amd64.zip"
       },
       "proxmox": {
         "source": "github.com/hashicorp/proxmox",
         "version": "1.2.4",
-        "sha256_linux_amd64": "8c2ad5bbd26dbc7204ce2dbf7cf3cd2c0211cd6e04e971f1a2478f1f5469d08e"
+        "sha256_linux_amd64": "8c2ad5bbd26dbc7204ce2dbf7cf3cd2c0211cd6e04e971f1a2478f1f5469d08e",
+        "zip_sha256_linux_amd64": "84a50e8204180756708671809df0f4ec7bcdde9d702c74c7c4e005d3ce9d89e5",
+        "archive_linux_amd64": "https://github.com/hashicorp/packer-plugin-proxmox/releases/download/v{version}/packer-plugin-proxmox_v{version}_x5.0_linux_amd64.zip"
       }
     }
   },

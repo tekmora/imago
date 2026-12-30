@@ -149,22 +149,26 @@
           "properties": {
             "qemu": {
               "type": "object",
-              "required": ["source", "version", "sha256_linux_amd64"],
+              "required": ["source", "archive_linux_amd64", "version", "sha256_linux_amd64", "zip_sha256_linux_amd64"],
               "additionalProperties": false,
               "properties": {
-                "source": { "type": "string" },
+                "source": { "const": "github.com/hashicorp/qemu" },
+                "archive_linux_amd64": { "type": "string", "pattern": "^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}/[A-Za-z0-9._~/-]*(\\{version\\}[A-Za-z0-9._~/-]*)+\\.zip$" },
                 "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
-                "sha256_linux_amd64": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+                "sha256_linux_amd64": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                "zip_sha256_linux_amd64": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
               }
             },
             "proxmox": {
               "type": "object",
-              "required": ["source", "version", "sha256_linux_amd64"],
+              "required": ["source", "archive_linux_amd64", "version", "sha256_linux_amd64", "zip_sha256_linux_amd64"],
               "additionalProperties": false,
               "properties": {
-                "source": { "type": "string" },
+                "source": { "const": "github.com/hashicorp/proxmox" },
+                "archive_linux_amd64": { "type": "string", "pattern": "^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}/[A-Za-z0-9._~/-]*(\\{version\\}[A-Za-z0-9._~/-]*)+\\.zip$" },
                 "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
-                "sha256_linux_amd64": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+                "sha256_linux_amd64": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                "zip_sha256_linux_amd64": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
               }
             }
           }
