@@ -20,8 +20,8 @@ make build-nvidia
 make build-k8s-generic
 
 # 2. Or build directly with Packer
-make init && cd packer &&
-  PACKER_PLUGIN_PATH="${PACKER_PLUGIN_PATH:-$HOME/.config/packer/plugins}" packer build -only="<flavor-id>.qemu.image" .
+export PACKER_PLUGIN_PATH="${PACKER_PLUGIN_PATH:-$HOME/.config/packer/plugins}"
+make init && cd packer && packer build -only="<flavor-id>.qemu.image" .
 ```
 
 ## Progressive Disclosure & Reference Tables

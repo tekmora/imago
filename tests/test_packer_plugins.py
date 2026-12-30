@@ -109,14 +109,18 @@ def test_names_the_default_directory_to_packer(setup, tmp_path: Path, monkeypatc
 
 
 @pytest.mark.parametrize(
-    ("configured", "expected"),
+    ("configured", "arguments", "expected"),
     [
-        (None, "/example/home/.config/packer/plugins"),
-        ("", "/example/home/.config/packer/plugins"),
-        ("/example/p", "/example/p"),
+        (None, [], "/example/home/.config/packer/plugins"),
+        ("", [], "/example/home/.config/packer/plugins"),
+        ("/example/p", [], "/example/p"),
+        (None, ["PACKER_PLUGIN_PATH="], "/example/home/.config/packer/plugins"),
+        (None, ["PACKER_PLUGIN_PATH=/example/q"], "/example/q"),
     ],
 )
-def test_make_gives_every_packer_call_one_directory(configured: str | None, expected: str) -> None:
+def test_make_gives_every_packer_call_one_directory(
+    configured: str | None, arguments: list[str], expected: str
+) -> None:
     env = {k: v for k, v in os.environ.items() if k not in {"PACKER_PLUGIN_PATH", "MAKEFLAGS", "MAKEOVERRIDES"}}
     env["HOME"] = "/example/home"
     if configured is not None:
@@ -128,7 +132,9 @@ def test_make_gives_every_packer_call_one_directory(configured: str | None, expe
         "show-plugin-path:;@printenv PACKER_PLUGIN_PATH",
         "show-plugin-path",
     ]
-    shown = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=60, check=True)
+    shown = subprocess.run(
+        [*command, *arguments], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60, check=True
+    )
     assert shown.stdout.strip() == expected
 
 
