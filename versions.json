@@ -65,16 +65,16 @@
   },
   "build": {
     "packer": {
-      "version": "1.16.1",
-      "sha256_linux_amd64": "1ee97a23df2180919352029030e20b45c176861125421fd3a06c1d78a0565a47",
-      "zip_sha256_linux_amd64": "af38a9e93e4ed1b9ca68206ae969c64c300c82a3dde46a780dfa629f0867f651"
+      "version": "1.16.3",
+      "sha256_linux_amd64": "cfd38917750908c5ad3cca31c411fd532592fbb38cff2fbf1a135c9d9ba4c96c",
+      "zip_sha256_linux_amd64": "9d625866a239583652e6ea210234abfd6416a27459cd482e5a03a845b9726d6c"
     },
     "packer_plugins": {
       "qemu": {
         "source": "github.com/hashicorp/qemu",
-        "version": "1.1.7",
-        "sha256_linux_amd64": "9ff1f3359f934eb87157b2293972145e420ea5aefa93a5af085cc6f18ae4f4ff",
-        "zip_sha256_linux_amd64": "2da856928d658afadc210747337027492a9a7856c9914b8888c32a96034794f2",
+        "version": "1.1.8",
+        "sha256_linux_amd64": "7093fbbcfe8b2ace01ecb722a49c49a02187929f431c9a48188dc3c8132203d0",
+        "zip_sha256_linux_amd64": "dbdec022f362c9c0c351c860deb1a52a135fdfa71e126048ba45030e12714904",
         "archive_linux_amd64": "https://releases.hashicorp.com/packer-plugin-qemu/{version}/packer-plugin-qemu_{version}_linux_amd64.zip"
       },
       "proxmox": {
