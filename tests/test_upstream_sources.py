@@ -386,3 +386,11 @@ def test_upstream_sources_runs_as_plain_script_from_repo_root(flags: list[str]) 
     )
     assert res.returncode == 0, res.stderr
     assert "urls" in res.stdout and "check" in res.stdout
+
+
+def test_asks_for_the_plugin_archives() -> None:
+    urls = upstream_sources.source_urls(MANIFEST)
+    for name, plugin in MANIFEST["build"]["packer_plugins"].items():
+        archive = plugin["archive_linux_amd64"].replace("{version}", plugin["version"])
+        assert archive.endswith(".zip") and archive in urls
+        assert not [url for url in urls if f"packer-plugin-{name}/releases/tag" in url]

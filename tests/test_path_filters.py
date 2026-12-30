@@ -318,7 +318,7 @@ def _assert_literal_filter_paths(job_id: str, patterns: list, paths: set[str]) -
 @pytest.mark.parametrize(
     ("job_id", "paths"),
     [
-        ("test-python", {"renovate.json", ".needs.yaml", "go.mod", "tools/govulncheck/go.mod"}),
+        ("test-python", {"versions.schema.json", "renovate.json", ".needs.yaml", "go.mod", "tools/govulncheck/go.mod"}),
         ("semgrep", {"renovate.json", ".needs.yaml"}),
     ],
 )

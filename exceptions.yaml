@@ -1,0 +1,15 @@
+# Copyright 2026 Lusoris
+# SPDX-License-Identifier: EUPL-1.2
+#
+# Dated exceptions for code-scanning alerts on the default branch. The fleet
+# alert scan matches the rule id exactly, and a path where the alert has one.
+# Exceptions for praetor rules live in .standards.yaml.
+exceptions:
+  - rule: CIIBestPracticesID
+    category: D
+    reason: >-
+      Scorecard finds no OpenSSF badge: project 15905 still names the repository address from before the
+      transfer and is at 96 percent. version_unique, version_tags and release_notes need a first release;
+      report_responses needs a bug report from outside the project. Answers are in .bestpractices.json.
+    entered: "2026-12-29"
+    expires: "2027-04-28"
