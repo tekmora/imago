@@ -18,11 +18,14 @@ WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 REQUIREMENTS_DIR = REPO_ROOT / ".github" / "requirements"
 PIP_INSTALL = re.compile(r"\bpip3?\s+install\b(.*)$")
 OVERRIDES_SUFFIX = "-overrides.txt"
-# Fixed versions an override must keep in its lock (advisory, package, lowest fixed version).
+# Lowest fixed version per advisory that a lock with overrides must keep, whether an override or a
+# locked package itself requires it (advisory, package, version).
 OVERRIDE_FLOORS = {
     "sast": [
         ("GHSA-84m7-p3x7-pcfv", "mcp", (1, 30, 0)),
-        ("GHSA-xcq7-p3pf-p88h", "opentelemetry-api", (1, 45, 1)),
+        # Same advisory as GHSA-mf5v-w3w3-f6cg; 1.45.2 also covers GHSA-xcq7-p3pf-p88h (1.45.1).
+        ("CVE-2026-126360", "opentelemetry-api", (1, 45, 2)),
+        ("CVE-2026-141598", "wcmatch", (13, 0)),
     ]
 }
 # The last revision published under Apache-2.0; every later one is EUPL-1.2 (ADR-0023).
