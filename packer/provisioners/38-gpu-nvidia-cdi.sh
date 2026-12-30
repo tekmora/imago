@@ -9,7 +9,7 @@ configure_nvidia_runtime() {
   echo "==> Configuring NVIDIA CDI and user permissions..."
   if command -v nvidia-ctk >/dev/null 2>&1; then
     if ! sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml; then
-      echo "    nvidia-ctk cdi generate returned non-zero; /etc/cdi/nvidia.yaml was not written at build time." >&2
+      echo "    nvidia-ctk cdi generate returned non-zero; /etc/cdi/nvidia.yaml may be missing or incomplete." >&2
     fi
   fi
   sudo usermod -aG render,video ubuntu

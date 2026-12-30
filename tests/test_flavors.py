@@ -72,10 +72,21 @@ EXPECTED_FLAVORS = [
 ]
 
 
+GO_FLAVORS = REPO_ROOT / "pkg" / "flavors" / "flavors.go"
+# A quoted string comes first in each pattern, so a comment marker inside one stays.
+HCL_TOKENS = re.compile(r'"(?:\\.|[^"\\\n])*"|#[^\n]*|//[^\n]*|/\*.*?\*/', re.DOTALL)
+GO_TOKENS = re.compile(r'"(?:\\.|[^"\\\n])*"|`[^`]*`|//[^\n]*|/\*.*?\*/', re.DOTALL)
+
+
+def strip_comments(content: str, tokens: re.Pattern[str]) -> str:
+    """The content without comments; quoted strings stay as they are."""
+    return tokens.sub(lambda m: m.group(0) if m.group(0)[0] in '"`' else " ", content)
+
+
 def build_scripts(content: str) -> list[tuple[str, str]]:
     """(name, scripts list text) per top-level build block; blocks start at a `build {` line."""
     found = []
-    for block in re.split(r"(?m)^build\s*\{", content)[1:]:
+    for block in re.split(r"(?m)^build\s*\{", strip_comments(content, HCL_TOKENS))[1:]:
         name = re.search(r'^\s*name\s*=\s*"([^"]+)"', block, re.MULTILINE)
         scripts = re.search(r"scripts\s*=\s*\[(.*?)\]", block, re.DOTALL)
         if name and scripts:
@@ -119,7 +130,7 @@ def packer_pipelines(content: str) -> dict[str, list[str]]:
 
 def go_catalog_pipelines(content: str) -> dict[str, list[str]]:
     pipelines: dict[str, list[str]] = {}
-    for block in content.split("var allFlavors = []Flavor{", 1)[1].split("\n\t{"):
+    for block in strip_comments(content, GO_TOKENS).split("var allFlavors = []Flavor{", 1)[1].split("\n\t{"):
         flavor_id = re.search(r'ID:\s*"([^"]+)"', block)
         prov = re.search(r"Provisioners:\s*\[\]string\{([^}]+)\}", block)
         if flavor_id and prov:
@@ -173,7 +184,7 @@ class TestFlavorsIntegrity:
 
     def test_all_flavors_defined_in_builds(self) -> None:
         """Verify every flavor has a build block in builds.pkr.hcl."""
-        content = BUILDS_PKR.read_text(encoding="utf-8")
+        content = strip_comments(BUILDS_PKR.read_text(encoding="utf-8"), HCL_TOKENS)
         for flavor in EXPECTED_FLAVORS:
             assert f'name    = "{flavor}"' in content, f"Missing build definition for {flavor}"
 
@@ -227,22 +238,17 @@ class TestFlavorsIntegrity:
 
     def test_no_orphan_provisioner_scripts(self) -> None:
         """Verify every provisioner script in packer/provisioners/ is utilized in builds."""
-        content = BUILDS_PKR.read_text(encoding="utf-8")
+        content = strip_comments(BUILDS_PKR.read_text(encoding="utf-8"), HCL_TOKENS)
         provisioner_files = (PACKER_DIR / "provisioners").glob("*.sh")
         for p_file in provisioner_files:
             assert p_file.name in content, f"Provisioner script {p_file.name} is not referenced in builds.pkr.hcl"
 
     def test_go_catalog_provisioners_synchrony(self) -> None:
         """Verify every provisioner in pkg/flavors/flavors.go exists in packer/provisioners/."""
-        go_file = REPO_ROOT / "pkg" / "flavors" / "flavors.go"
-        assert go_file.is_file(), "pkg/flavors/flavors.go must exist"
-        go_content = go_file.read_text(encoding="utf-8")
-
-        matches = re.findall(r"Provisioners:\s*\[\]string\{([^}]+)\}", go_content)
-        all_go_provisioners = set()
-        for m in matches:
-            scripts = [s.strip().strip('"') for s in m.split(",") if s.strip()]
-            all_go_provisioners.update(scripts)
+        assert GO_FLAVORS.is_file(), "pkg/flavors/flavors.go must exist"
+        pipelines = go_catalog_pipelines(GO_FLAVORS.read_text(encoding="utf-8"))
+        assert set(pipelines) == set(EXPECTED_FLAVORS)
+        all_go_provisioners = {script for scripts in pipelines.values() for script in scripts}
 
         actual_provisioners = {p.name for p in (PACKER_DIR / "provisioners").glob("*.sh")}
         diff = all_go_provisioners - actual_provisioners
@@ -251,7 +257,7 @@ class TestFlavorsIntegrity:
     def test_shared_provisioner_wiring_and_pipeline_parity(self) -> None:
         """Verify 29, 38, and 45 wiring and exact Packer-to-Go pipeline parity across all 44 flavors."""
         packer_map = packer_pipelines(BUILDS_PKR.read_text(encoding="utf-8"))
-        go_map = go_catalog_pipelines((REPO_ROOT / "pkg" / "flavors" / "flavors.go").read_text(encoding="utf-8"))
+        go_map = go_catalog_pipelines(GO_FLAVORS.read_text(encoding="utf-8"))
         assert set(packer_map) == set(EXPECTED_FLAVORS)
         assert set(go_map) == set(EXPECTED_FLAVORS)
 
@@ -303,3 +309,39 @@ class TestFlavorsIntegrity:
         """Negative: planted pipeline wiring defects fail check_shared_provisioner_wiring."""
         errors = check_shared_provisioner_wiring({"planted-flavor": scripts}, "planted")
         assert any(expected_fragment in err for err in errors), f"Expected {expected_fragment!r} in {errors}"
+
+    @pytest.mark.parametrize("marker", ["# {}", "// {}", "/* {} */"])
+    def test_commented_packer_entry_is_not_active(self, marker: str) -> None:
+        """Negative: a commented-out 45-cdebug.sh entry of docker-generic fails the wiring check."""
+        head, name, block = BUILDS_PKR.read_text(encoding="utf-8").partition('name    = "docker-generic"')
+        entry = '"${path.root}/provisioners/45-cdebug.sh",'
+        assert entry in block.split("\nbuild {", 1)[0]
+        pipelines = packer_pipelines(head + name + block.replace(entry, marker.format(entry), 1))
+        assert "45-cdebug.sh" not in pipelines["docker-generic"]
+        assert any(":docker-generic:" in e for e in check_shared_provisioner_wiring(pipelines, "planted"))
+
+    @pytest.mark.parametrize("marker", ["// {}", "/* {} */"])
+    def test_commented_go_provisioners_line_is_not_active(self, marker: str) -> None:
+        """Negative: a commented Provisioners line does not hide an active list without 45-cdebug.sh."""
+        head, flavor_id, block = GO_FLAVORS.read_text(encoding="utf-8").partition('"docker-generic"')
+        line = re.search(r"Provisioners:\s*\[\]string\{[^}]+\},", block)
+        assert line and '"45-cdebug.sh", ' in line.group(0)
+        planted = marker.format(line.group(0)) + "\n" + line.group(0).replace('"45-cdebug.sh", ', "")
+        pipelines = go_catalog_pipelines(head + flavor_id + block.replace(line.group(0), planted, 1))
+        assert "45-cdebug.sh" not in pipelines["docker-generic"]
+        assert any(":docker-generic:" in e for e in check_shared_provisioner_wiring(pipelines, "planted"))
+
+    def test_comment_markers_inside_strings_stay(self) -> None:
+        """Boundary: a marker inside a quoted string is no comment, also after an escaped quote."""
+        text = 'a = "https://x/#y" # gone\nb = "q\\"/* in */" /* gone */'
+        assert strip_comments(text, HCL_TOKENS).split() == [
+            "a",
+            "=",
+            '"https://x/#y"',
+            "b",
+            "=",
+            '"q\\"/*',
+            "in",
+            '*/"',
+        ]
+        assert strip_comments("`// raw` // gone", GO_TOKENS).strip() == "`// raw`"
