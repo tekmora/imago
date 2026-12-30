@@ -118,7 +118,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Cloud-init generator: `pkg/cloudinit` moves from `go.yaml.in/yaml/v3` to v4.0.0. The rendered user-data and meta-data stay byte-identical for every input the generator accepts; the line width is set explicitly because the v4 encoder wraps at 80 columns by default.
+- Cloud-init generator: `pkg/cloudinit` moves from `go.yaml.in/yaml/v3` to v4.0.0. The rendered user-data and meta-data hold the same values. The text is the same except for a name of the form `0b-01`, which v3 quoted and v4 does not; cloud-init reads the same string. The line width is set explicitly because the v4 encoder wraps at 80 columns by default.
 - Provisioner steps that several scripts repeated now have one script each; a built image holds the same packages and files. `45-cdebug.sh` installs cdebug after `40-docker-runtime.sh`, `41-podman-runtime.sh` and `50-k8s-runtime.sh`. `29-gpu-nvidia-toolkit-repository.sh` sets up the NVIDIA Container Toolkit repository before `33`–`37`. `38-gpu-nvidia-cdi.sh` generates the CDI specification after `33`–`35`. The two CI tools that call HTTPS services share `tools/ci/https_opener.py`, which refuses a redirect to another scheme by name and sends a User-Agent per tool, and the tests share `tests/harness/strict_json.py`.
 - `aegis-build.yml` and its operator page name the Aegis-OS repository at `tekmora/Aegis-OS` instead of its former organisation.
 - Update the QEMU plugin to 1.1.8, with the digests of its archive and binary.
