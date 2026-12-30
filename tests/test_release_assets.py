@@ -47,7 +47,7 @@ class Tools:
     def run(self, command: list[str]) -> str:
         self.calls.append(command)
         verb = command[1] if command[0] == "sudo" else command[0]
-        if verb in self.fail or (verb == "mount" and "mount-boot" in self.fail and command[-1].endswith("/boot")):
+        if verb in self.fail or (verb == "mount" and "mount-boot" in self.fail and Path(command[-1]).name == "boot"):
             raise assets.AssetError(f"{verb} failed")
         if verb == "lsblk":
             return "\n".join([DEVICE, *self.labels]) + "\n"

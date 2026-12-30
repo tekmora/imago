@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -77,6 +78,8 @@ def test_prerelease_and_no_clobber() -> None:
 
 def run_publish_step(tmp_path: pathlib.Path, ls_remote: str) -> tuple[subprocess.CompletedProcess[str], bool]:
     """Run the publish step with stub git and gh; report whether a release was created."""
+    if os.name == "nt":
+        pytest.skip("the step runs on a Linux runner with jq in /usr/bin")
     steps = load_workflow()["jobs"]["build"]["steps"]
     script = next(step["run"] for step in steps if step.get("name") == "Publish Pre-Release")
     request = tmp_path / "aegis" / "build" / "product-input.json"
@@ -464,7 +467,7 @@ def boot_args(tmp_path: pathlib.Path) -> list[str]:
 
 def test_failed_boot_writes_failure_record(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A planted boot timeout leaves a failure record bound to the serial log, and no boot evidence."""
-    (tmp_path / "serial.log").write_text("Still booting...\n", encoding="utf-8")
+    (tmp_path / "serial.log").write_bytes(b"Still booting...\n")
 
     def timed_out(*_args: object, **_kwargs: object) -> None:
         raise boot_once.BootError("Boot timed out after 600.0 seconds without reaching marker")

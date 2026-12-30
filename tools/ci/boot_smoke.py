@@ -95,18 +95,19 @@ def marker_line(log: str, nonce: str) -> str:
     return ""
 
 
-def signal_group(pgid: object, sig: int = signal.SIGKILL) -> bool:
+def signal_group(pgid: object, sig: int | None = None) -> bool:
     """Signal one foreign process group; refuse any id that could reach other processes.
 
     `os.killpg(1, sig)` is `kill(-1, sig)`: it signals every process the user owns. A
     `MagicMock` pid passes `operator.index()` as 1, so only a real `int` above 1 that is not
-    this process's own group is signalled. Returns whether the signal was sent.
+    this process's own group is signalled. Returns whether the signal was sent. The default
+    is SIGKILL, read at the call: Windows has no such name, and this module must load there.
     """
     if not isinstance(pgid, int) or isinstance(pgid, bool) or pgid <= 1:
         return False
     if pgid == os.getpgrp():
         return False
-    os.killpg(pgid, sig)
+    os.killpg(pgid, signal.SIGKILL if sig is None else sig)
     return True
 
 

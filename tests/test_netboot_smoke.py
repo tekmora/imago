@@ -32,7 +32,7 @@ _spec.loader.exec_module(smoke)
 def killpg_calls(monkeypatch):
     """Replace os.killpg with a recorder: these tests pass mock processes, so no real signal may go out."""
     calls = []
-    monkeypatch.setattr(os, "killpg", lambda *a: calls.append(a))
+    monkeypatch.setattr(os, "killpg", lambda *a: calls.append(a), raising=False)
     return calls
 
 

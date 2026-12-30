@@ -9,6 +9,7 @@ import contextlib
 import os
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -589,79 +590,49 @@ class TestProvisionersExecution:
                 with contextlib.suppress(ProcessLookupError):
                     os.kill(child_pid, signal.SIGKILL)
 
-    def test_win32_kill_process_group_runs_taskkill_before_process_kill(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """On Windows taskkill /T /F /PID runs with captured output and a 10s bound before process.kill()."""
-        events: list[object] = []
+    @pytest.mark.skipif(sys.platform != "win32", reason="job objects exist only on Windows")
+    def test_win32_sandbox_timeout_ends_orphaned_children(self, tmp_path: Path, require_bash) -> None:
+        """Git Bash children have no living parent; the timeout must end them and must not wait for them."""
+        late = tmp_path / "late"
+        script = tmp_path / "blocking.sh"
+        script.write_text(f'(sleep 6; echo late > "{late.as_posix()}") &\nsleep 30\n', encoding="utf-8", newline="\n")
+        start = time.monotonic()
+        with pytest.raises(subprocess.TimeoutExpired):
+            MockSandbox(tmp_path / "sandbox").run_script(script, timeout=2)
+        assert time.monotonic() - start < 5, "a surviving child kept the output pipes open"
+        time.sleep(max(0.0, start + 8 - time.monotonic()))
+        assert not late.exists(), "a background child survived the sandbox timeout"
 
-        def record_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-            events.append(("run", cmd, kwargs))
-            return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
-
-        monkeypatch.setattr(mock_runner.sys, "platform", "win32")
-        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
-        monkeypatch.setattr(mock_runner.subprocess, "run", record_run)
-
-        assert mock_runner._kill_process_group(_FakeProcess(4321, events)) is False  # type: ignore[arg-type]
-        assert events == [
-            (
-                "run",
-                ["taskkill", "/T", "/F", "/PID", "4321"],
-                {"capture_output": True, "check": False, "timeout": 10},
-            ),
-            "process.kill",
-        ]
-
-    @pytest.mark.parametrize(
-        "failure",
-        [
-            pytest.param(FileNotFoundError("taskkill missing"), id="missing"),
-            pytest.param(subprocess.TimeoutExpired(cmd=["taskkill"], timeout=10), id="timeout"),
-        ],
-    )
-    def test_win32_kill_process_group_kills_process_when_taskkill_errors(
-        self, monkeypatch: pytest.MonkeyPatch, failure: BaseException
+    @pytest.mark.parametrize(("job", "expected"), [(77, [("job", 77), "process.kill"]), (None, ["process.kill"])])
+    def test_kill_without_process_groups_ends_the_job_first(
+        self, monkeypatch: pytest.MonkeyPatch, job: int | None, expected: list[object]
     ) -> None:
-        """Missing or timed-out taskkill on Windows is suppressed and still ends in process.kill()."""
+        events: list[object] = []
+        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
+        monkeypatch.setattr(mock_runner, "_end_windows_job", lambda handle: events.append(("job", handle)))
+
+        assert mock_runner._kill_process_group(_FakeProcess(4321, events), job) is False  # type: ignore[arg-type]
+        assert events == expected
+
+    def test_failed_job_end_still_kills_the_process_and_is_reported(self, monkeypatch: pytest.MonkeyPatch) -> None:
         events: list[object] = []
 
-        def failing_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-            events.append(("run", cmd))
-            raise failure
+        def failing_end(_job: int) -> None:
+            raise OSError("planted")
 
-        monkeypatch.setattr(mock_runner.sys, "platform", "win32")
         monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
-        monkeypatch.setattr(mock_runner.subprocess, "run", failing_run)
+        monkeypatch.setattr(mock_runner, "_end_windows_job", failing_end)
 
-        assert mock_runner._kill_process_group(_FakeProcess(4321, events)) is False  # type: ignore[arg-type]
-        assert events == [("run", ["taskkill", "/T", "/F", "/PID", "4321"]), "process.kill"]
-
-    @pytest.mark.parametrize(
-        "bad_pid",
-        [
-            pytest.param(1, id="pid-1"),
-            pytest.param(0, id="pid-0"),
-            pytest.param(-1, id="pid-neg1"),
-            pytest.param(True, id="bool-true"),
-        ],
-    )
-    def test_win32_kill_process_group_refuses_unsafe_pids(
-        self, monkeypatch: pytest.MonkeyPatch, bad_pid: object
-    ) -> None:
-        """PIDs 1, 0 and -1 (and booleans) on Windows never reach taskkill and still call process.kill()."""
-        events: list[object] = []
-        monkeypatch.setattr(mock_runner.sys, "platform", "win32")
-        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
-        monkeypatch.setattr(mock_runner.subprocess, "run", lambda *a, **kw: events.append(("run", a, kw)))
-
-        assert mock_runner._kill_process_group(_FakeProcess(bad_pid, events)) is False  # type: ignore[arg-type]
+        with pytest.raises(OSError, match="planted"):
+            mock_runner._kill_process_group(_FakeProcess(4321, events), 77)  # type: ignore[arg-type]
         assert events == ["process.kill"]
 
     @pytest.mark.skipif(not hasattr(os, "killpg"), reason="POSIX process-group signal requires os.killpg")
-    def test_linux_kill_process_group_never_calls_taskkill(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """On Linux taskkill never runs, whether os.killpg signals a group or falls back to process.kill()."""
+    def test_linux_kill_process_group_never_ends_a_job(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """On Linux no job is ended, whether os.killpg signals a group or falls back to process.kill()."""
         events: list[object] = []
         monkeypatch.setattr(mock_runner.sys, "platform", "linux")
-        monkeypatch.setattr(mock_runner.subprocess, "run", lambda *a, **kw: events.append(("run", a, kw)))
+        monkeypatch.setattr(mock_runner, "_end_windows_job", lambda handle: events.append(("job", handle)))
         monkeypatch.setattr(mock_runner.os, "getpgrp", lambda: 9999, raising=False)
         monkeypatch.setattr(
             mock_runner.os, "killpg", lambda pgid, sig: events.append(("killpg", pgid, sig)), raising=False

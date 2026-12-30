@@ -7,6 +7,7 @@ and recording execution journals and simulated filesystem mutations.
 """
 
 import contextlib
+import ctypes
 import os
 import shutil
 import signal
@@ -17,9 +18,8 @@ from pathlib import Path
 
 
 def _find_bash() -> Path | None:
-    found = shutil.which("bash")
-    if found:
-        return Path(found)
+    # Windows keeps the WSL launcher as bash.exe in System32. It sees neither the Windows
+    # environment nor these paths, so an installed Git Bash goes first.
     if sys.platform == "win32":
         for cand in [
             Path(r"C:\Program Files\Git\bin\bash.exe"),
@@ -27,6 +27,9 @@ def _find_bash() -> Path | None:
         ]:
             if cand.exists():
                 return cand
+    found = shutil.which("bash")
+    if found:
+        return Path(found)
     for cand in [Path("/bin/bash"), Path("/usr/bin/bash")]:
         if cand.exists():
             return cand
@@ -573,18 +576,51 @@ class ExecutionResult:
         return [c for c in self.commands_log if c.startswith(cmd_name + " ") or c == cmd_name]
 
 
-def _end_windows_tree(pid: int) -> None:
-    """End the process tree under pid with taskkill; a missing or slow taskkill is left to the caller's kill."""
-    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 1:
-        return
-    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, check=False, timeout=10)
+def posix_path(path: Path) -> str:
+    """Return the absolute path as bash names it: C:\\work is /c/work in Git Bash."""
+    if sys.platform == "win32" and path.drive:
+        return f"/{path.drive.rstrip(':').lower()}{path.as_posix()[2:]}"
+    return str(path.resolve())
 
 
-def _kill_process_group(process: subprocess.Popen[str]) -> bool:
+def _kernel32() -> ctypes.CDLL:
+    """Load kernel32 with the signatures of the job calls, so a 64-bit handle is not cut to 32 bits."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+    kernel32.CreateJobObjectW.restype = ctypes.c_void_p
+    kernel32.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    kernel32.TerminateJobObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    return kernel32
+
+
+def _open_windows_job(process: subprocess.Popen[str]) -> int:
+    """Put process in a new job object, which every child it starts from now on inherits.
+
+    Git Bash starts a command through a helper process that exits at once. The command's parent
+    is then gone, so `taskkill /T` does not find it, and it keeps the output pipes open.
+    """
+    kernel32 = _kernel32()
+    job = kernel32.CreateJobObjectW(None, None)
+    if not job:
+        raise ctypes.WinError(ctypes.get_last_error())
+    if not kernel32.AssignProcessToJobObject(job, int(process._handle)) and process.poll() is None:
+        error = ctypes.WinError(ctypes.get_last_error())
+        kernel32.CloseHandle(job)
+        raise error
+    return job
+
+
+def _end_windows_job(job: int) -> None:
+    """End every process in the job."""
+    if not _kernel32().TerminateJobObject(job, 1):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _kill_process_group(process: subprocess.Popen[str], job: int | None = None) -> bool:
     """Signal the process group on POSIX when pgid > 1, or kill the process directly.
 
-    Windows has no process groups to signal, so taskkill ends the children first, while their parent still lives.
+    Windows has no process groups to signal; there the job object ends the process and its children.
     """
     pgid = process.pid
     if (
@@ -597,11 +633,34 @@ def _kill_process_group(process: subprocess.Popen[str]) -> bool:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(pgid, signal.SIGKILL)
         return True
-    if sys.platform == "win32":
-        _end_windows_tree(process.pid)
-    with contextlib.suppress(OSError):
-        process.kill()
+    try:
+        if job is not None:
+            _end_windows_job(job)
+    finally:
+        with contextlib.suppress(OSError):
+            process.kill()
     return False
+
+
+def _communicate(proc: subprocess.Popen[str], timeout: float) -> tuple[str, str]:
+    """Return the output of proc; on a timeout or an interrupt end it with its children and raise."""
+    job: int | None = None
+    try:
+        if sys.platform == "win32":
+            job = _open_windows_job(proc)
+        return proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        if not _kill_process_group(proc, job) and sys.platform == "win32":
+            exc.stdout, exc.stderr = proc.communicate(timeout=5)
+        else:
+            proc.wait(timeout=5)
+        raise
+    except BaseException:
+        _kill_process_group(proc, job)
+        raise
+    finally:
+        if job is not None:
+            _kernel32().CloseHandle(job)
 
 
 def _read_journal_lines(path: Path) -> list[str]:
@@ -633,15 +692,9 @@ class MockSandbox:
         if not BASH_BIN or not BASH_BIN.exists():
             raise RuntimeError("Bash executable not found")
 
-        if sys.platform == "win32" and self.sandbox_root.drive:
-            drive = self.sandbox_root.drive.rstrip(":").lower()
-            sandbox_posix = f"/{drive}{self.sandbox_root.as_posix()[2:]}"
-            prelude_posix = f"/{drive}{self.prelude_file.as_posix()[2:]}"
-            script_posix = f"/{drive}{script_path.as_posix()[2:]}"
-        else:
-            sandbox_posix = str(self.sandbox_root.resolve())
-            prelude_posix = str(self.prelude_file.resolve())
-            script_posix = str(script_path.resolve())
+        sandbox_posix = posix_path(self.sandbox_root)
+        prelude_posix = posix_path(self.prelude_file)
+        script_posix = posix_path(script_path)
 
         run_env = os.environ.copy()
         run_env["SANDBOX_ROOT"] = sandbox_posix
@@ -660,17 +713,7 @@ class MockSandbox:
             cwd=str(self.sandbox_root),
             start_new_session=hasattr(os, "killpg"),
         ) as proc:
-            try:
-                stdout, stderr = proc.communicate(timeout=timeout)
-            except subprocess.TimeoutExpired as exc:
-                if not _kill_process_group(proc) and sys.platform == "win32":
-                    exc.stdout, exc.stderr = proc.communicate(timeout=5)
-                else:
-                    proc.wait(timeout=5)
-                raise
-            except BaseException:
-                _kill_process_group(proc)
-                raise
+            stdout, stderr = _communicate(proc, timeout)
 
         return ExecutionResult(
             returncode=proc.returncode,

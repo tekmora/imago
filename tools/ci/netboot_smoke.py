@@ -30,7 +30,6 @@ import http.server
 import pathlib
 import re
 import secrets
-import signal
 import subprocess
 import sys
 import tempfile
@@ -165,7 +164,7 @@ def kill_process_group(process: subprocess.Popen) -> None:
     """
     # Cleanup runs on every exit, so a failure here is reported, never raised over the result.
     try:
-        signal_group(process.pid, signal.SIGKILL)
+        signal_group(process.pid)
     except ProcessLookupError:
         pass  # The group already exited; nothing is left to signal.
     except OSError as error:

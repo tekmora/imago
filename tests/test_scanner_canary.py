@@ -34,7 +34,7 @@ _spec.loader.exec_module(canary)
 STUB = """
 import json, os, sys
 report, kind = sys.argv[1], os.environ["STUB_KIND"]
-rules = [rule for rule in os.environ["STUB_RULES"].split(",") if rule]
+rules = [rule for rule in os.environ.get("STUB_RULES", "").split(",") if rule]
 if os.environ.get("STUB_REPORT", "1") == "1":
     if kind == "gitleaks":
         body = [{"RuleID": rule} for rule in rules]

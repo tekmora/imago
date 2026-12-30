@@ -57,6 +57,8 @@ def packer_config(*requirements: str) -> str:
 
 @pytest.fixture
 def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    if os.name == "nt":
+        pytest.skip("Windows starts no #! script, so a stub packer cannot run")
     plugins = tmp_path / "plugins"
     plugins.mkdir()
     monkeypatch.setenv("PACKER_PLUGIN_PATH", str(plugins))
@@ -349,6 +351,8 @@ def test_a_failed_download_keeps_the_installed_binary(setup) -> None:
 
 
 def plant_curl(folder: Path, monkeypatch: pytest.MonkeyPatch, then: str) -> None:
+    if os.name == "nt":
+        pytest.skip("Windows starts no #! script, so a stub curl cannot run")
     stub = folder / "curl"
     stub.write_text(f'#!/bin/sh\necho "$@" > {folder}/args\n{then}\n', encoding="utf-8")
     stub.chmod(0o755)

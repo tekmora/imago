@@ -50,6 +50,8 @@ def run(tmp_path: Path, forge: object, document: object) -> subprocess.Completed
         [
             sys.executable,
             "-I",
+            "-X",
+            "utf8",
             str(SCRIPT),
             "--forge",
             str(tmp_path / "forge.json"),
@@ -57,7 +59,7 @@ def run(tmp_path: Path, forge: object, document: object) -> subprocess.Completed
             str(tmp_path / "milestones.json"),
         ],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         timeout=SCRIPT_TIMEOUT_S,
         check=False,
     )
