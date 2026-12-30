@@ -41,6 +41,12 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 
+try:
+    from tools.ci.https_opener import https_opener
+except ModuleNotFoundError:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from https_opener import https_opener  # type: ignore[no-redef]
+
 # Gate jobs carry timeout-minutes of 30 at most, so a running check past 30 minutes is stuck.
 GATE_RUN_MINUTES = 30
 # Runner backlog held gate checks queued for up to 62 minutes on 2026-10-19; 120 minutes
@@ -51,6 +57,7 @@ MAX_POLLS = OUTER_MINUTES * 60 // POLL_S + 1
 MAX_PAGES = 5
 PER_PAGE = 100
 TIMEOUT_SECONDS = 30
+USER_AGENT = "imago-wait-gate-checks/1 (+https://github.com/cordanaLLM/imago)"
 MAX_API_ERRORS = 3
 API = "https://api.github.com"
 # App id -> check name of the review bots whose `skipped` conclusion is accepted (ADR-0041).
@@ -123,19 +130,6 @@ def verdict(checks: dict[CheckKey, dict], now: datetime.datetime) -> tuple[str, 
     return "pass", f"{gates} gate checks succeeded{note}"
 
 
-def https_opener() -> urllib.request.OpenerDirector:
-    """Return an opener that speaks HTTPS only: no file://, ftp:// or plain http:// handler."""
-    opener = urllib.request.OpenerDirector()
-    for handler in (
-        urllib.request.HTTPSHandler(),
-        urllib.request.HTTPRedirectHandler(),
-        urllib.request.HTTPDefaultErrorHandler(),
-        urllib.request.HTTPErrorProcessor(),
-    ):
-        opener.add_handler(handler)
-    return opener
-
-
 def fetch_runs(repo: str, ref: str, token: str) -> list[dict]:
     """Every check run on ref, read page by page up to MAX_PAGES."""
     runs: list[dict] = []
@@ -149,7 +143,7 @@ def fetch_runs(repo: str, ref: str, token: str) -> list[dict]:
                 "X-GitHub-Api-Version": "2022-11-28",
             },
         )
-        with https_opener().open(request, timeout=TIMEOUT_SECONDS) as response:
+        with https_opener(USER_AGENT).open(request, timeout=TIMEOUT_SECONDS) as response:
             batch = json.load(response)["check_runs"]
         runs += batch
         if len(batch) < PER_PAGE:

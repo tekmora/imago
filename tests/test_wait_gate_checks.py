@@ -13,6 +13,8 @@ from __future__ import annotations
 import datetime
 import importlib.util
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -336,17 +338,20 @@ def test_bot_running_past_its_own_bound_fails(app_id: int, bot_name: str):
     assert gate.GATE_RUN_MINUTES <= minutes < gate.GATE_RUN_MINUTES + 1
 
 
-def test_bot_skips_alone_hold_the_wait():
-    """Planted: both bots skip before a workflow created its first check; the gate must not pass."""
-
-    def forge(c):
+def bots_before_late_failure(conclusions: dict[int, str]):
+    def forge(c: SimClock) -> list[dict[str, object]]:
         bots = [
-            check(name, c, 0, 0, conclusion="skipped", run_id=n, app_id=app_id)
-            for n, (app_id, name) in enumerate(BOTS, start=2)
+            check(name, c, 0, 0, conclusion=conclusions[i], run_id=n, app_id=i)
+            for n, (i, name) in enumerate(BOTS, start=2)
         ]
         return bots if c.elapsed < 300 else [*bots, check("Pytest", c, 5, 2, conclusion="failure")]
 
-    code, minutes = run_wait(forge)
+    return forge
+
+
+def test_bot_skips_alone_hold_the_wait():
+    """Planted: both bots skip before a workflow created its first check; the gate must not pass."""
+    code, minutes = run_wait(bots_before_late_failure({i: "skipped" for i, _ in BOTS}))
     assert code == 1
     assert 7 <= minutes < 8
 
@@ -355,15 +360,8 @@ def test_bot_skips_alone_hold_the_wait():
 @pytest.mark.parametrize(("app_id", "bot_name"), BOTS)
 def test_bot_success_without_a_gate_check_holds_the_wait(app_id: int, bot_name: str, other_conclusion: str):
     """Planted: a bot succeeds before any other check exists; the gate must not pass."""
-
-    def forge(c):
-        bots = [
-            check(name, c, 0, 0, conclusion="success" if i == app_id else other_conclusion, run_id=n, app_id=i)
-            for n, (i, name) in enumerate(BOTS, start=2)
-        ]
-        return bots if c.elapsed < 300 else [*bots, check("Pytest", c, 5, 2, conclusion="failure")]
-
-    code, minutes = run_wait(forge)
+    conclusions = {i: "success" if i == app_id else other_conclusion for i, _ in BOTS}
+    code, minutes = run_wait(bots_before_late_failure(conclusions))
     assert code == 1
     assert 7 <= minutes < 8
 
@@ -411,3 +409,17 @@ def test_successful_retry_by_same_app_replaces_failure(app_id: int, bot_name: st
         ]
     )
     assert code == 0
+
+
+@pytest.mark.parametrize("flags", [[], ["-I"]], ids=["plain", "isolated"])
+def test_wait_gate_checks_runs_as_plain_script_from_repo_root(flags: list[str]) -> None:
+    res = subprocess.run(
+        [sys.executable, *flags, "tools/ci/wait_gate_checks.py", "--help"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert "--keep" in res.stdout

@@ -28,7 +28,7 @@ Unlike enterprise `k8s-node-*` flavors requiring $\ge$ 2GB of RAM for the contro
 
 ### 2. Container Device Interface (CDI) Ready
 
-All GPU-accelerated agent flavors (`k3s-agent-intel`, `k3s-agent-amd`, `k3s-agent-nvidia`) pre-create `/etc/cdi` specification directories, allowing containers to access hardware accelerators declaratively without proprietary runtime wrappers.
+All GPU-accelerated agent flavors (`k3s-agent-intel`, `k3s-agent-amd`, `k3s-agent-nvidia`, which runs `29-gpu-nvidia-toolkit-repository.sh`, `34-gpu-nvidia-mainstream.sh`, and `38-gpu-nvidia-cdi.sh` before `52-k3s-runtime.sh`) pre-create `/etc/cdi` specification directories, allowing containers to access hardware accelerators declaratively without proprietary runtime wrappers.
 
 ### 3. Declarative Registries & Mirroring
 

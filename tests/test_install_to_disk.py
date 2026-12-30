@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 
 from tests.harness.live import skip_or_fail
+from tests.harness.mock_runner import GIT_BASH
 
 ROOT = Path(__file__).resolve().parent.parent
 PROVISIONER = ROOT / "packer" / "provisioners" / "25-baremetal-tuning.sh"
@@ -45,7 +46,7 @@ def helper(tmp_path_factory: pytest.TempPathFactory) -> Path:
     match = HELPER_RE.search(PROVISIONER.read_text(encoding="utf-8"))
     assert match, f"no imago-install-to-disk heredoc in {PROVISIONER}"
     path = tmp_path_factory.mktemp("helper") / "imago-install-to-disk"
-    path.write_text(match.group(1) + "\n", encoding="utf-8")
+    path.write_text(match.group(1) + "\n", encoding="utf-8", newline="\n")
     path.chmod(0o755)
     return path
 
@@ -113,7 +114,7 @@ def compress(raw: Path) -> Path:
 
 
 def flash(helper: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return run(["bash", str(helper), *args])
+    return run([str(GIT_BASH), helper.as_posix(), *args])
 
 
 @pytest.fixture

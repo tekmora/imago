@@ -80,7 +80,7 @@ Every `ai-infer-*` image bakes in kernel and userspace low-latency optimizations
   - `/var/lib/models/huggingface` (`export HF_HOME="/var/lib/models/huggingface"`)
   - `/var/lib/models/ollama` (`export OLLAMA_MODELS="/var/lib/models/ollama"`)
   - `/var/lib/models/vllm` (`export VLLM_CACHE_ROOT="/var/lib/models/vllm"`)
-- **Docker CE 29.8**: Pre-installed with native CDI feature flag (`features.cdi = true`) and `live-restore: true`.
+- **Docker CE 29.8**: Pre-installed (`40-docker-runtime.sh` followed by `45-cdebug.sh`) with native CDI feature flag (`features.cdi = true`) and `live-restore: true`.
 
 ---
 
@@ -88,7 +88,7 @@ Every `ai-infer-*` image bakes in kernel and userspace low-latency optimizations
 
 ### 1. NVIDIA (Mainstream, Modern Ada/Hopper & Bleeding-Edge Blackwell)
 
-Run high-throughput vLLM or Ollama using NVIDIA Container Toolkit or CDI:
+Run high-throughput vLLM or Ollama using NVIDIA Container Toolkit or CDI (`29-gpu-nvidia-toolkit-repository.sh` before `34-gpu-nvidia-mainstream.sh` + `38-gpu-nvidia-cdi.sh`, `37-gpu-nvidia-modern.sh`, or `36-gpu-nvidia-bleeding.sh`):
 
 ```bash
 docker run -d --name vllm \

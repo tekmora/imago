@@ -27,7 +27,7 @@ import pytest
 import yaml
 
 from tests.harness.live import skip_or_fail
-from tests.harness.mock_runner import GIT_BASH, MockSandbox
+from tests.harness.mock_runner import GIT_BASH, MockSandbox, posix_path
 from tests.test_apply_required_pins import GOLDEN, _apply_blocks
 from tests.test_provisioners_execution import check_bash
 from tests.test_version_pins_consumed import PIN_ENV_PATH, get_common_env_names, manifest_pin_values
@@ -105,8 +105,12 @@ def run_shutdown_command(tmp_path: Path, fail: str = "") -> tuple[int, list[str]
         write_stub(bin_dir, name, f'echo "{name} $*" >> "$LOG"\ncase " $FAIL " in *" {name} "*) exit 1 ;; esac\n')
     command = json.loads(hcl_attribute(qemu_source(), "shutdown_command"))
     command = command.replace("${var.ssh_password}", BUILD_PASSWORD)
+    # The bash.exe of Git for Windows puts /usr/bin before the given PATH, which would run the
+    # real rm; the shell itself puts the stubs first.
+    command = f'PATH="$STUBS:/usr/bin:/bin"; {command}'
     env = {
-        "PATH": f"{bin_dir}{os.pathsep}/usr/bin:/bin",
+        "PATH": "/usr/bin:/bin",
+        "STUBS": posix_path(bin_dir),
         "LOG": str(log),
         "FAIL": fail,
         "BUILD_PASSWORD": BUILD_PASSWORD,
@@ -323,6 +327,8 @@ def packer_common_env(tmp_path: Path, manifest: dict) -> subprocess.CompletedPro
     packer = shutil.which("packer")
     if not packer:
         skip_or_fail("packer is required to evaluate common_env", os.environ)
+    if os.name == "nt":
+        pytest.skip("packer console never answers piped input on Windows")
     template = tmp_path / "packer"
     template.mkdir()
     builds = (PACKER / "builds.pkr.hcl").read_text(encoding="utf-8")

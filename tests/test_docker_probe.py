@@ -24,6 +24,8 @@ echo 29.0.0
 
 def fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str) -> Path:
     """Put a fake `docker` first on PATH; return the file that counts its calls."""
+    if os.name == "nt":
+        pytest.skip("Windows starts no #! script, so a fake docker cannot run")
     calls = tmp_path / "calls"
     script = tmp_path / "bin" / "docker"
     script.parent.mkdir()

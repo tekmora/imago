@@ -161,6 +161,8 @@ def test_find_kernel_refuses_a_missing_link(tmp_path):
 def test_copy_out_uses_sudo_install_with_runner_ownership(tmp_path, monkeypatch):
     calls: list[list[str]] = []
     monkeypatch.setattr(netboot, "run", lambda cmd: calls.append(cmd) or "")
+    monkeypatch.setattr(os, "getuid", lambda: 1234, raising=False)
+    monkeypatch.setattr(os, "getgid", lambda: 5678, raising=False)
     netboot.copy_out(tmp_path / "src", tmp_path / "dst", use_sudo=True)
     assert calls == [
         [
@@ -169,9 +171,9 @@ def test_copy_out_uses_sudo_install_with_runner_ownership(tmp_path, monkeypatch)
             "-m",
             "0644",
             "-o",
-            str(os.getuid()),
+            "1234",
             "-g",
-            str(os.getgid()),
+            "5678",
             str(tmp_path / "src"),
             str(tmp_path / "dst"),
         ]

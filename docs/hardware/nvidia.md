@@ -2,7 +2,7 @@
 
 To prevent driver incompatibilities, symbol conflicts, and runtime panics across disparate GPU microarchitectures, `imago` segments NVIDIA support into four distinct hardware generations plus a dedicated datacenter tier.
 
-All modern and bleeding flavors generate native Container Device Interface (CDI) specifications at `/etc/cdi/nvidia.yaml`, providing seamless device pass-through across Docker, Podman, and containerd without wrapper runtimes.
+All NVIDIA flavors configure the NVIDIA Container Toolkit apt repository via `packer/provisioners/29-gpu-nvidia-toolkit-repository.sh` before their generational driver script (`33`–`37`) and try to generate native Container Device Interface (CDI) specifications at `/etc/cdi/nvidia.yaml` during the build (`packer/provisioners/38-gpu-nvidia-cdi.sh` after `33`–`35`; `36-gpu-nvidia-bleeding.sh` and `37-gpu-nvidia-modern.sh` also configure containerd CDI mode directly), providing seamless device pass-through across Docker, Podman, and containerd without wrapper runtimes. CDI generation is best effort: if `nvidia-ctk` is missing or fails there, the build goes on.
 
 ---
 
@@ -65,7 +65,7 @@ Every branch and CUDA label comes from `drivers.nvidia` in `versions.json`; the 
 | bleeding | `bleeding_driver` (620) | `nvidia-headless-620-open`, `nvidia-utils-620` | `cuda_bleeding` (13.5) |
 | datacenter | `datacenter_driver` (620) | `nvidia-headless-620-server-open`, `nvidia-utils-620-server`, `nvidia-fabricmanager-620` | none |
 
-Modern and bleeding share the 620 branch: the archive carries 610 only as transitional packages that install 620.
+Modern and bleeding share the 620 branch: for the driver, headless, utils and Fabric Manager packages, the archive carries 615 only as transitional packages that install 620. The 610 packages of the driver, headless and utils families install 615.
 
 `tools/ci/upstream_sources.py check` runs before the Packer build in `release-matrix.yml`. For each tier it reads the Ubuntu 26.04 `Packages` index and fails when a package is absent or transitional (section `oldlibs`, or a single dependency on the same package at another branch). It also fails when the CUDA label has no `cuda-compat-<major>-<minor>` package in NVIDIA's ubuntu2404 repository, or when that package depends on a different driver branch:
 

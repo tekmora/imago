@@ -8,6 +8,8 @@ Complies with NASA/JPL Power of 10: short functions (<= 60 lines), checked asser
 import re
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PACKER_DIR = REPO_ROOT / "packer"
 BUILDS_PKR = PACKER_DIR / "builds.pkr.hcl"
@@ -70,15 +72,101 @@ EXPECTED_FLAVORS = [
 ]
 
 
+GO_FLAVORS = REPO_ROOT / "pkg" / "flavors" / "flavors.go"
+# A quoted string comes first in each pattern, so a comment marker inside one stays.
+HCL_TOKENS = re.compile(r'"(?:\\.|[^"\\\n])*"|#[^\n]*|//[^\n]*|/\*.*?\*/', re.DOTALL)
+GO_TOKENS = re.compile(r'"(?:\\.|[^"\\\n])*"|`[^`]*`|//[^\n]*|/\*.*?\*/', re.DOTALL)
+
+
+def strip_comments(content: str, tokens: re.Pattern[str]) -> str:
+    """The content without comments; quoted strings stay as they are."""
+    return tokens.sub(lambda m: m.group(0) if m.group(0)[0] in '"`' else " ", content)
+
+
 def build_scripts(content: str) -> list[tuple[str, str]]:
     """(name, scripts list text) per top-level build block; blocks start at a `build {` line."""
     found = []
-    for block in re.split(r"(?m)^build\s*\{", content)[1:]:
+    for block in re.split(r"(?m)^build\s*\{", strip_comments(content, HCL_TOKENS))[1:]:
         name = re.search(r'^\s*name\s*=\s*"([^"]+)"', block, re.MULTILINE)
         scripts = re.search(r"scripts\s*=\s*\[(.*?)\]", block, re.DOTALL)
         if name and scripts:
             found.append((name.group(1), scripts.group(1)))
     return found
+
+
+CDEBUG_RUNTIMES = frozenset({"40-docker-runtime.sh", "41-podman-runtime.sh", "50-k8s-runtime.sh"})
+NVIDIA_DRIVERS = frozenset(
+    {
+        "33-gpu-nvidia-legacy.sh",
+        "34-gpu-nvidia-mainstream.sh",
+        "35-gpu-nvidia-datacenter.sh",
+        "36-gpu-nvidia-bleeding.sh",
+        "37-gpu-nvidia-modern.sh",
+    }
+)
+NVIDIA_SHARED_CDI_DRIVERS = frozenset(
+    {
+        "33-gpu-nvidia-legacy.sh",
+        "34-gpu-nvidia-mainstream.sh",
+        "35-gpu-nvidia-datacenter.sh",
+    }
+)
+PACKER_ONLY_PROVISIONERS = frozenset(
+    {
+        "51-stargz-snapshotter.sh",
+        "62-hpc-enroot.sh",
+        "80-netboot-initrd.sh",
+        "98-structure-test.sh",
+    }
+)
+
+
+def packer_pipelines(content: str) -> dict[str, list[str]]:
+    return {
+        name: [Path(s.strip().strip('"')).name for s in raw.split(",") if s.strip()]
+        for name, raw in build_scripts(content)
+    }
+
+
+def go_catalog_pipelines(content: str) -> dict[str, list[str]]:
+    pipelines: dict[str, list[str]] = {}
+    for block in strip_comments(content, GO_TOKENS).split("var allFlavors = []Flavor{", 1)[1].split("\n\t{"):
+        flavor_id = re.search(r'ID:\s*"([^"]+)"', block)
+        prov = re.search(r"Provisioners:\s*\[\]string\{([^}]+)\}", block)
+        if flavor_id and prov:
+            pipelines[flavor_id.group(1)] = [s.strip().strip('"') for s in prov.group(1).split(",") if s.strip()]
+    return pipelines
+
+
+def _check_cdebug_order(label: str, scripts: list[str]) -> list[str]:
+    runtimes = [i for i, s in enumerate(scripts) if s in CDEBUG_RUNTIMES]
+    cdebug = [i for i, s in enumerate(scripts) if s == "45-cdebug.sh"]
+    if not runtimes:
+        return [f"{label}: unexpected 45-cdebug.sh without 40/41/50"] if cdebug else []
+    want = [runtimes[-1] + 1]
+    return [] if cdebug == want else [f"{label}: expected 45-cdebug.sh at {want}, found {cdebug}"]
+
+
+def _check_nvidia_order(label: str, scripts: list[str]) -> list[str]:
+    errors: list[str] = []
+    drivers = [i for i, s in enumerate(scripts) if s in NVIDIA_DRIVERS]
+    repos = [i for i, s in enumerate(scripts) if s == "29-gpu-nvidia-toolkit-repository.sh"]
+    if repos != [i - 1 for i in drivers]:
+        errors.append(f"{label}: 29-gpu-nvidia-toolkit-repository.sh at {repos}, drivers at {drivers}")
+    shared_cdi = [i for i, s in enumerate(scripts) if s in NVIDIA_SHARED_CDI_DRIVERS]
+    cdi_scripts = [i for i, s in enumerate(scripts) if s == "38-gpu-nvidia-cdi.sh"]
+    if cdi_scripts != [i + 1 for i in shared_cdi]:
+        errors.append(f"{label}: 38-gpu-nvidia-cdi.sh at {cdi_scripts}, legacy/mainstream/datacenter at {shared_cdi}")
+    return errors
+
+
+def check_shared_provisioner_wiring(pipelines: dict[str, list[str]], source: str) -> list[str]:
+    errors: list[str] = []
+    for flavor, scripts in pipelines.items():
+        label = f"{source}:{flavor}"
+        errors.extend(_check_cdebug_order(label, scripts))
+        errors.extend(_check_nvidia_order(label, scripts))
+    return errors
 
 
 class TestFlavorsIntegrity:
@@ -96,7 +184,7 @@ class TestFlavorsIntegrity:
 
     def test_all_flavors_defined_in_builds(self) -> None:
         """Verify every flavor has a build block in builds.pkr.hcl."""
-        content = BUILDS_PKR.read_text(encoding="utf-8")
+        content = strip_comments(BUILDS_PKR.read_text(encoding="utf-8"), HCL_TOKENS)
         for flavor in EXPECTED_FLAVORS:
             assert f'name    = "{flavor}"' in content, f"Missing build definition for {flavor}"
 
@@ -150,23 +238,116 @@ class TestFlavorsIntegrity:
 
     def test_no_orphan_provisioner_scripts(self) -> None:
         """Verify every provisioner script in packer/provisioners/ is utilized in builds."""
-        content = BUILDS_PKR.read_text(encoding="utf-8")
+        content = strip_comments(BUILDS_PKR.read_text(encoding="utf-8"), HCL_TOKENS)
         provisioner_files = (PACKER_DIR / "provisioners").glob("*.sh")
         for p_file in provisioner_files:
             assert p_file.name in content, f"Provisioner script {p_file.name} is not referenced in builds.pkr.hcl"
 
     def test_go_catalog_provisioners_synchrony(self) -> None:
         """Verify every provisioner in pkg/flavors/flavors.go exists in packer/provisioners/."""
-        go_file = REPO_ROOT / "pkg" / "flavors" / "flavors.go"
-        assert go_file.is_file(), "pkg/flavors/flavors.go must exist"
-        go_content = go_file.read_text(encoding="utf-8")
-
-        matches = re.findall(r"Provisioners:\s*\[\]string\{([^}]+)\}", go_content)
-        all_go_provisioners = set()
-        for m in matches:
-            scripts = [s.strip().strip('"') for s in m.split(",") if s.strip()]
-            all_go_provisioners.update(scripts)
+        assert GO_FLAVORS.is_file(), "pkg/flavors/flavors.go must exist"
+        pipelines = go_catalog_pipelines(GO_FLAVORS.read_text(encoding="utf-8"))
+        assert set(pipelines) == set(EXPECTED_FLAVORS)
+        all_go_provisioners = {script for scripts in pipelines.values() for script in scripts}
 
         actual_provisioners = {p.name for p in (PACKER_DIR / "provisioners").glob("*.sh")}
         diff = all_go_provisioners - actual_provisioners
         assert not diff, f"Provisioner scripts in Go catalog not found in packer/provisioners/: {diff}"
+
+    def test_shared_provisioner_wiring_and_pipeline_parity(self) -> None:
+        """Verify 29, 38, and 45 wiring and exact Packer-to-Go pipeline parity across all 44 flavors."""
+        packer_map = packer_pipelines(BUILDS_PKR.read_text(encoding="utf-8"))
+        go_map = go_catalog_pipelines(GO_FLAVORS.read_text(encoding="utf-8"))
+        assert set(packer_map) == set(EXPECTED_FLAVORS)
+        assert set(go_map) == set(EXPECTED_FLAVORS)
+
+        errors = check_shared_provisioner_wiring(packer_map, "builds.pkr.hcl")
+        errors.extend(check_shared_provisioner_wiring(go_map, "flavors.go"))
+        for flavor in EXPECTED_FLAVORS:
+            filtered = [s for s in packer_map[flavor] if s not in PACKER_ONLY_PROVISIONERS]
+            if filtered != go_map[flavor]:
+                errors.append(f"{flavor}: builds.pkr.hcl {filtered} != flavors.go {go_map[flavor]}")
+        assert not errors, "\n".join(errors)
+
+    @pytest.mark.parametrize(
+        ("scripts", "expected_fragment"),
+        [
+            (["00-base-strip.sh", "40-docker-runtime.sh", "99-cleanup.sh"], "expected 45-cdebug.sh"),
+            (
+                ["00-base-strip.sh", "40-docker-runtime.sh", "45-cdebug.sh", "45-cdebug.sh", "99-cleanup.sh"],
+                "expected 45-cdebug.sh",
+            ),
+            (["00-base-strip.sh", "45-cdebug.sh", "50-k8s-runtime.sh", "99-cleanup.sh"], "expected 45-cdebug.sh"),
+            (["00-base-strip.sh", "45-cdebug.sh", "99-cleanup.sh"], "unexpected 45-cdebug.sh"),
+            (
+                ["00-base-strip.sh", "34-gpu-nvidia-mainstream.sh", "38-gpu-nvidia-cdi.sh", "99-cleanup.sh"],
+                "29-gpu-nvidia-toolkit-repository.sh",
+            ),
+            (["00-base-strip.sh", "29-gpu-nvidia-toolkit-repository.sh", "99-cleanup.sh"], "29-gpu-nvidia-toolkit"),
+            (
+                [
+                    "00-base-strip.sh",
+                    "29-gpu-nvidia-toolkit-repository.sh",
+                    "35-gpu-nvidia-datacenter.sh",
+                    "99-cleanup.sh",
+                ],
+                "38-gpu-nvidia-cdi.sh",
+            ),
+            (
+                [
+                    "00-base-strip.sh",
+                    "29-gpu-nvidia-toolkit-repository.sh",
+                    "36-gpu-nvidia-bleeding.sh",
+                    "38-gpu-nvidia-cdi.sh",
+                    "99-cleanup.sh",
+                ],
+                "38-gpu-nvidia-cdi.sh",
+            ),
+        ],
+    )
+    def test_shared_provisioner_wiring_refuses_planted_drift(self, scripts: list[str], expected_fragment: str) -> None:
+        """Negative: planted pipeline wiring defects fail check_shared_provisioner_wiring."""
+        errors = check_shared_provisioner_wiring({"planted-flavor": scripts}, "planted")
+        assert any(expected_fragment in err for err in errors), f"Expected {expected_fragment!r} in {errors}"
+
+    @pytest.mark.parametrize("marker", ["# {}", "// {}", "/* {} */"])
+    def test_commented_packer_entry_is_not_active(self, marker: str) -> None:
+        """Negative: a commented-out 45-cdebug.sh entry of docker-generic fails the wiring check."""
+        head, name, block = BUILDS_PKR.read_text(encoding="utf-8").partition('name    = "docker-generic"')
+        entry = '"${path.root}/provisioners/45-cdebug.sh",'
+        assert entry in block.split("\nbuild {", 1)[0]
+        pipelines = packer_pipelines(head + name + block.replace(entry, marker.format(entry), 1))
+        active = packer_pipelines(BUILDS_PKR.read_text(encoding="utf-8"))
+        want = active | {"docker-generic": [s for s in active["docker-generic"] if s != "45-cdebug.sh"]}
+        assert pipelines == want != active
+        errors = check_shared_provisioner_wiring(pipelines, "planted")
+        assert len(errors) == 1 and errors[0].startswith("planted:docker-generic: expected 45-cdebug.sh at")
+
+    @pytest.mark.parametrize("marker", ["// {}", "/* {} */"])
+    def test_commented_go_provisioners_line_is_not_active(self, marker: str) -> None:
+        """Negative: a commented Provisioners line does not hide an active list without 45-cdebug.sh."""
+        head, flavor_id, block = GO_FLAVORS.read_text(encoding="utf-8").partition('"docker-generic"')
+        line = re.search(r"Provisioners:\s*\[\]string\{[^}]+\},", block)
+        assert line and '"45-cdebug.sh", ' in line.group(0)
+        planted = marker.format(line.group(0)) + "\n" + line.group(0).replace('"45-cdebug.sh", ', "")
+        pipelines = go_catalog_pipelines(head + flavor_id + block.replace(line.group(0), planted, 1))
+        active = go_catalog_pipelines(GO_FLAVORS.read_text(encoding="utf-8"))
+        want = active | {"docker-generic": [s for s in active["docker-generic"] if s != "45-cdebug.sh"]}
+        assert pipelines == want != active
+        errors = check_shared_provisioner_wiring(pipelines, "planted")
+        assert len(errors) == 1 and errors[0].startswith("planted:docker-generic: expected 45-cdebug.sh at")
+
+    def test_comment_markers_inside_strings_stay(self) -> None:
+        """Boundary: a marker inside a quoted string is no comment, also after an escaped quote."""
+        text = 'a = "https://x/#y" # gone\nb = "q\\"/* in */" /* gone */'
+        assert strip_comments(text, HCL_TOKENS).split() == [
+            "a",
+            "=",
+            '"https://x/#y"',
+            "b",
+            "=",
+            '"q\\"/*',
+            "in",
+            '*/"',
+        ]
+        assert strip_comments("`// raw` // gone", GO_TOKENS).strip() == "`// raw`"
