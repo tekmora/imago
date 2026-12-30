@@ -20,15 +20,13 @@ Execute this checklist before merging release pull request or cutting new tag.
    Ensure all local gates pass without warnings:
 
    ```bash
-   make init
-   make lint
-   make test
+   make init && make lint && make test
    ```
 
 3. **Packer Validation Across Flavors**:
 
    ```bash
-   cd packer && packer validate . && cd ..
+   (cd packer && PACKER_PLUGIN_PATH="${PACKER_PLUGIN_PATH:-$HOME/.config/packer/plugins}" packer validate .)
    ```
 
 4. **Documentation Freshness**:

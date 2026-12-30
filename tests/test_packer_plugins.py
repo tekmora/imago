@@ -8,7 +8,9 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import stat
+import subprocess
 import zipfile
 from pathlib import Path
 
@@ -82,11 +84,52 @@ def refuse(url: str) -> bytes:
 def test_installs_the_pinned_archive_once(setup, capsys: pytest.CaptureFixture[str]) -> None:
     args, plugins = setup
     asked: list[str] = []
-    assert packer_plugins.main(args, fetch=lambda url: asked.append(url) or archive()) == 0
+
+    def fetch(url: str) -> bytes:
+        asked.append(url)
+        return archive()
+
+    code = packer_plugins.main(args, fetch=fetch)
+    assert code == 0
     assert asked == [URL]
     assert (plugins / "github.com/hashicorp/qemu" / NAME).read_bytes() == BINARY
     assert packer_plugins.main(args, fetch=refuse) == 0
     assert "already installed" in capsys.readouterr().out
+
+
+def test_names_the_default_directory_to_packer(setup, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    args, _ = setup
+    monkeypatch.delenv("PACKER_PLUGIN_PATH")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    (tmp_path / "home" / ".config" / "packer" / "plugins").mkdir(parents=True)
+    code = packer_plugins.main(args, fetch=lambda _: archive())
+    assert code == 0
+    installed = tmp_path / "home" / ".config" / "packer" / "plugins" / "github.com/hashicorp/qemu" / NAME
+    assert installed.read_bytes() == BINARY
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [
+        (None, "/example/home/.config/packer/plugins"),
+        ("", "/example/home/.config/packer/plugins"),
+        ("/example/p", "/example/p"),
+    ],
+)
+def test_make_gives_every_packer_call_one_directory(configured: str | None, expected: str) -> None:
+    env = {k: v for k, v in os.environ.items() if k not in {"PACKER_PLUGIN_PATH", "MAKEFLAGS", "MAKEOVERRIDES"}}
+    env["HOME"] = "/example/home"
+    if configured is not None:
+        env["PACKER_PLUGIN_PATH"] = configured
+    command = [
+        "make",
+        "--no-print-directory",
+        "--eval",
+        "show-plugin-path:;@printenv PACKER_PLUGIN_PATH",
+        "show-plugin-path",
+    ]
+    shown = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=60, check=True)
+    assert shown.stdout.strip() == expected
 
 
 def test_replaces_an_installed_binary_with_another_digest(setup) -> None:
