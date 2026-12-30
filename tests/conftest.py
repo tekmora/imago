@@ -5,7 +5,8 @@
 `os.killpg(1, sig)` is `kill(-1, sig)` and kills every process the user owns, the desktop
 session included. A test that hands a mock process to code under test must never reach
 that call, so every test runs with `os.killpg` wrapped: a refused id fails the test and the
-real call is never made. Ids that name a foreign group pass through unchanged.
+real call is never made. Ids that name a foreign group pass through unchanged. Windows has no
+`os.killpg`, so there is nothing to wrap.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import os
 
 import pytest
 
-_REAL_KILLPG = os.killpg
+_REAL_KILLPG = getattr(os, "killpg", None)
 
 
 def _guarded_killpg(pgid: object, sig: int) -> None:
@@ -25,4 +26,5 @@ def _guarded_killpg(pgid: object, sig: int) -> None:
 
 @pytest.fixture(autouse=True)
 def _no_wide_killpg(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(os, "killpg", _guarded_killpg)
+    if _REAL_KILLPG is not None:
+        monkeypatch.setattr(os, "killpg", _guarded_killpg)

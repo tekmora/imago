@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.harness.mock_runner import GIT_BASH
 from tests.test_flavors import EXPECTED_FLAVORS
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -95,7 +96,7 @@ def test_refuse_step_execution(flavor: str, expect_success: bool) -> None:
     run_cmd = refuse_step()["run"]
     env = {**os.environ, "FLAVOR": flavor}
     proc = subprocess.run(
-        ["bash", "-c", run_cmd],
+        [str(GIT_BASH), "-c", run_cmd],
         cwd=REPO_ROOT,
         env=env,
         capture_output=True,
