@@ -118,6 +118,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `aegis-build.yml` and its operator page name the Aegis-OS repository at `tekmora/Aegis-OS` instead of its former organisation.
 - Update the QEMU plugin to 1.1.8, with the digests of its archive and binary.
 - Packer 1.16.3: `versions.json` holds the new version with the vendor's linux/amd64 zip digest and the digest of the binary inside it, and `packer/versions.pkr.hcl` requires the same version. Its built-in `null` builder no longer supports DSA SSH keys; no template here uses one.
 - On linux/amd64, `make init` installs both Packer plugins with `tools/ci/packer_plugins.py`: it downloads the archive addresses pinned in `versions.json`, refuses an archive or binary whose digest differs from the pin and no longer needs the vendor's release index, which answered 502 on 2026-12-30 while the QEMU plugin's releases on the forge held no assets. On platforms without pinned digests the tool compares only sources and versions, and `packer init` installs the plugins. The upstream source check asks for the archives instead of the release pages.

@@ -6,7 +6,7 @@ This guide covers operational dispatch, execution monitoring, verification, and 
 
 ## 1. Overview
 
-The `aegis-build` workflow provides an automated, fail-closed executor for `cordanaLLM/Aegis-OS` images:
+The `aegis-build` workflow provides an automated, fail-closed executor for `tekmora/Aegis-OS` images:
 
 1. **Preflight Lineage Verification**: Verifies the input request hash and proves that `request.revision` (`61f2fe1...`, the reviewed-definitions baseline) is an ancestor of the target `aegis-revision`.
 2. **KVM Virtualisation Check**: Asserts read/write availability on `/dev/kvm` after mkosi environment configuration; fails closed without TCG fallback.
@@ -32,10 +32,10 @@ The workflow triggers exclusively via `workflow_dispatch`.
 Derive both inputs from the Aegis commit to build, then dispatch from `main` (any other ref is refused):
 
 ```bash
-rev=$(gh api repos/cordanaLLM/Aegis-OS/commits/main --jq .sha)
-req=$(gh api "repos/cordanaLLM/Aegis-OS/contents/build/product-input.json?ref=${rev}" \
+rev=$(gh api repos/tekmora/Aegis-OS/commits/main --jq .sha)
+req=$(gh api "repos/tekmora/Aegis-OS/contents/build/product-input.json?ref=${rev}" \
   -H "Accept: application/vnd.github.raw" | sha256sum | cut -d' ' -f1)
-gh workflow run aegis-build.yml --repo cordanaLLM/imago --ref main \
+gh workflow run aegis-build.yml --repo tekmora/imago --ref main \
   -f aegis-revision="${rev}" -f request-sha256="${req}"
 ```
 
@@ -80,7 +80,7 @@ The pre-release contains:
 - `SHA256SUMS.bundle`: Sigstore Cosign keyless signature bundle covering `SHA256SUMS`.
 - `result.json`: Imago product-result payload conforming to `imago.p01.product-result.v1`.
 
-A failed run publishes nothing. Its step `Keep the Boot Evidence of a Failed Run` keeps `serial.log`, `boot-failure.json` and, if present, `boot-evidence.json` as the run artifact `aegis-boot-failure-<run attempt>` for three days. `boot-failure.json` follows `imago.aegis.boot-failure.v1`: correlation id, the reason `boot_once.py` stopped, the deadline, the serial log digest (null when QEMU wrote no log) and the runner image. Read it with `gh run download <run id> --repo cordanaLLM/imago --name aegis-boot-failure-1`.
+A failed run publishes nothing. Its step `Keep the Boot Evidence of a Failed Run` keeps `serial.log`, `boot-failure.json` and, if present, `boot-evidence.json` as the run artifact `aegis-boot-failure-<run attempt>` for three days. `boot-failure.json` follows `imago.aegis.boot-failure.v1`: correlation id, the reason `boot_once.py` stopped, the deadline, the serial log digest (null when QEMU wrote no log) and the runner image. Read it with `gh run download <run id> --repo tekmora/imago --name aegis-boot-failure-1`.
 
 ---
 
@@ -91,7 +91,7 @@ Consumers verify the release using the pinned Cosign toolchain and Imago CLI:
 ```bash
 # 1. Download release metadata
 TAG="aegis-aegis-m18-product-input-0001"
-gh release download "${TAG}" --repo cordanaLLM/imago \
+gh release download "${TAG}" --repo tekmora/imago \
   --pattern "SHA256SUMS*" --pattern "result.json" --pattern "boot-evidence.json"
 
 # 2. Verify keyless cosign signature
