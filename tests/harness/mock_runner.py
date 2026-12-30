@@ -630,7 +630,7 @@ def _kernel32() -> ctypes.CDLL:
 
 
 def _open_windows_job(process: subprocess.Popen[str]) -> int:
-    """Put the suspended process in a new job object, which every child inherits, then let it run.
+    """Put the suspended process in a new job object, which every child inherits.
 
     Git Bash starts a command through a helper process that exits at once. The command's parent
     is then gone, so `taskkill /T` does not find it, and it keeps the output pipes open. Its
@@ -650,7 +650,6 @@ def _open_windows_job(process: subprocess.Popen[str]) -> int:
             raise ctypes.WinError(ctypes.get_last_error())
         if not kernel32.AssignProcessToJobObject(job, int(process._handle)):
             raise ctypes.WinError(ctypes.get_last_error())
-        _resume_windows_process(int(process._handle))
     except BaseException:
         kernel32.CloseHandle(job)
         raise
@@ -715,6 +714,8 @@ def _communicate(proc: subprocess.Popen[str], timeout: float) -> tuple[str, str]
     try:
         if sys.platform == "win32":
             job = _open_windows_job(proc)
+            # Only now can the shell start children, and an interrupt from here on finds the job.
+            _resume_windows_process(int(proc._handle))
         return proc.communicate(timeout=timeout)
     except BaseException as exc:
         _end_after(exc, proc, job)

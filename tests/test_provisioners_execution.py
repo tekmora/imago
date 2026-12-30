@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -91,6 +92,8 @@ def nvidia_ctk_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 class _FakeProcess:
+    _handle = 9
+
     def __init__(self, pid: object, events: list[object]) -> None:
         self.pid = pid
         self._events = events
@@ -99,8 +102,8 @@ class _FakeProcess:
         self._events.append("process.kill")
 
 
-# Information class 9 and the size of its structure in the 64-bit winnt.h.
-LIMIT_CALL = ("limit", 9, 144)
+# Information class 9, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE and the size of the structure in winnt.h.
+LIMIT_CALL = ("limit", 9, 0x2000, 144 if sys.maxsize > 2**32 else 112)
 
 
 class _FakeWindows:
@@ -114,13 +117,17 @@ class _FakeWindows:
         self._events.append("create")
         return 77
 
-    def SetInformationJobObject(self, _job: int, info_class: int, _limits: object, size: int) -> int:  # noqa: N802
-        self._events.append(("limit", info_class, size))
+    def SetInformationJobObject(self, _job: int, info_class: int, limits: Any, size: int) -> int:  # noqa: N802
+        self._events.append(("limit", info_class, limits._obj.BasicLimitInformation.LimitFlags, size))
         return int(self._fail != "limit")
 
     def AssignProcessToJobObject(self, _job: int, _handle: int) -> int:  # noqa: N802
         self._events.append("assign")
         return int(self._fail != "assign")
+
+    def TerminateJobObject(self, _job: int, _code: int) -> int:  # noqa: N802
+        self._events.append("end")
+        return 1
 
     def CloseHandle(self, handle: int) -> int:  # noqa: N802
         self._events.append(("close", handle))
@@ -674,6 +681,7 @@ class TestProvisionersExecution:
         monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
         monkeypatch.setattr(mock_runner, "_kernel32", lambda: kernel32)
         monkeypatch.setattr(mock_runner, "_open_windows_job", lambda _process: 77)
+        monkeypatch.setattr(mock_runner, "_resume_windows_process", lambda _handle: None)
 
         def end_job(_job: int) -> None:
             if stage == "job":
@@ -699,44 +707,29 @@ class TestProvisionersExecution:
     @pytest.mark.parametrize(
         ("fail", "expected"),
         [
-            ("", ["create", LIMIT_CALL, "assign", "resume"]),
-            ("limit", ["create", LIMIT_CALL, ("close", 77)]),
-            ("assign", ["create", LIMIT_CALL, "assign", ("close", 77)]),
-            ("resume", ["create", LIMIT_CALL, "assign", "resume", ("close", 77)]),
+            ("", ["create", LIMIT_CALL, "assign", "resume", "communicate", ("close", 77)]),
+            ("limit", ["create", LIMIT_CALL, ("close", 77), "process.kill", ("wait", 5)]),
+            ("assign", ["create", LIMIT_CALL, "assign", ("close", 77), "process.kill", ("wait", 5)]),
+            ("resume", ["create", LIMIT_CALL, "assign", "resume", "end", "process.kill", ("wait", 5), ("close", 77)]),
         ],
     )
-    def test_process_runs_only_once_it_is_in_the_job(
+    def test_process_runs_only_once_the_caller_holds_its_job(
         self, monkeypatch: pytest.MonkeyPatch, fail: str, expected: list[object]
     ) -> None:
         events: list[object] = []
         windows = _FakeWindows(events, fail)
+        monkeypatch.setattr(mock_runner.sys, "platform", "win32")
+        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
         monkeypatch.setattr(mock_runner, "_kernel32", lambda: windows)
         monkeypatch.setattr(mock_runner, "_resume_windows_process", windows.resume)
         monkeypatch.setattr(mock_runner.ctypes, "get_last_error", lambda: 5, raising=False)
         monkeypatch.setattr(mock_runner.ctypes, "WinError", lambda code: OSError(code, "planted"), raising=False)
-        process = _FakeProcess(4321, events)
-        process._handle = 9  # type: ignore[attr-defined]
-        if fail:
-            with pytest.raises(OSError, match="planted"):
-                mock_runner._open_windows_job(process)  # type: ignore[arg-type]
-        else:
-            assert mock_runner._open_windows_job(process) == 77  # type: ignore[arg-type]
+        process: Any = _FakeProcess(4321, events)
+        process.wait = lambda timeout: events.append(("wait", timeout))
+        process.communicate = lambda timeout: events.append("communicate")
+        with pytest.raises(OSError, match="planted") if fail else contextlib.nullcontext():
+            mock_runner._communicate(process, 1)
         assert events == expected
-
-    def test_failed_job_setup_kills_the_suspended_process(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        events: list[object] = []
-        process = _FakeProcess(4321, events)
-        process.wait = lambda timeout: events.append(("wait", timeout))  # type: ignore[attr-defined]
-
-        def failing_open(_process: object) -> int:
-            raise OSError("planted")
-
-        monkeypatch.setattr(mock_runner.sys, "platform", "win32")
-        monkeypatch.delattr(mock_runner.os, "killpg", raising=False)
-        monkeypatch.setattr(mock_runner, "_open_windows_job", failing_open)
-        with pytest.raises(OSError, match="planted"):
-            mock_runner._communicate(process, 1)  # type: ignore[arg-type]
-        assert events == ["process.kill", ("wait", 5)]
 
     def test_failed_kill_is_reported(self, monkeypatch: pytest.MonkeyPatch) -> None:
         def failing_kill() -> None:
