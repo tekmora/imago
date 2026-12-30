@@ -148,8 +148,8 @@ def asset_urls(manifest: dict) -> list[str]:
         manifest["distro"]["iso_checksum"].removeprefix("file:"),
     ]
     for plugin in manifest["build"]["packer_plugins"].values():
-        name = plugin["source"].rsplit("/", 1)[1]
-        urls.append(f"{gh}/hashicorp/packer-plugin-{name}/releases/tag/v{plugin['version']}")
+        # The archive itself: a release page can exist without a single asset.
+        urls.append(plugin["archive_linux_amd64"].replace("{version}", plugin["version"]))
     return urls
 
 
