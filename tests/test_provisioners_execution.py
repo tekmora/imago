@@ -205,7 +205,10 @@ class TestProvisionersExecution:
         first = sandbox.run_script(PROVISIONERS_DIR / "29-gpu-nvidia-toolkit-repository.sh")
         second = sandbox.run_script(PROVISIONERS_DIR / "29-gpu-nvidia-toolkit-repository.sh")
         assert first.returncode == 0 and second.returncode == 0
-        assert any("--yes" in cmd for cmd in second.find_commands("gpg"))
+        # The sandbox journal accumulates, so the first run's entries are cut off here.
+        rerun = second.commands_log[len(first.commands_log) :]
+        gpg = [cmd for cmd in rerun if cmd.startswith("gpg ")]
+        assert len(gpg) == 1 and "--yes" in gpg[0].split()
 
     @pytest.mark.parametrize(("script", "env"), sorted(NVIDIA_ENV.items()))
     def test_nvidia_driver_branch_logs_its_cuda_label(
