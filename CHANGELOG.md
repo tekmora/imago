@@ -118,7 +118,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Cloud-init generator: `pkg/cloudinit` moves from `go.yaml.in/yaml/v3` to v4.0.0. The rendered user-data and meta-data hold the same values. The text is the same except for a name of the form `0b-01`, which v3 quoted and v4 does not; cloud-init reads the same string. The line width is set explicitly because the v4 encoder wraps at 80 columns by default.
+- Cloud-init generator: `pkg/cloudinit` moves from `go.yaml.in/yaml/v3` to v4.0.0. The line width is set explicitly because the v4 encoder wraps at 80 columns by default.
 - Provisioner steps that several scripts repeated now have one script each; a built image holds the same packages and files. `45-cdebug.sh` installs cdebug after `40-docker-runtime.sh`, `41-podman-runtime.sh` and `50-k8s-runtime.sh`. `29-gpu-nvidia-toolkit-repository.sh` sets up the NVIDIA Container Toolkit repository before `33`–`37`. `38-gpu-nvidia-cdi.sh` generates the CDI specification after `33`–`35`. The two CI tools that call HTTPS services share `tools/ci/https_opener.py`, which refuses a redirect to another scheme by name and sends a User-Agent per tool, and the tests share `tests/harness/strict_json.py`.
 - `aegis-build.yml` and its operator page name the Aegis-OS repository at `tekmora/Aegis-OS` instead of its former organisation.
 - Update the QEMU plugin to 1.1.8, with the digests of its archive and binary.
@@ -249,6 +249,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cloud-init generator: a hostname, time zone or package name that starts like a number is always quoted. Before, a value such as `0x10000000000000000` was written plain and PyYAML, which cloud-init uses, read it as a number. The text of such a name can gain quotes; its value stays the string that was given.
 - Test suite on Windows (#297): the suite loads and finishes there again. `tests/conftest.py` and `tools/ci/boot_smoke.py` read `os.killpg` and `signal.SIGKILL` at import, which Python on Windows lacks; `tests/test_suite_loads_on_windows.py` now collects the suite without those names on every platform. A sandbox timeout ends the children of Git Bash through a job object, because `taskkill /T` does not find them; the shell starts suspended and runs only once it is in the job, and closing the job ends whatever is left in it. An error raised during cleanup is added as a note to the original exception. The tests take Git Bash from its default folder under `Program Files` before any `bash` on `PATH`, which can be the WSL launcher.
 - NVIDIA modern, bleeding and datacenter flavors: Ubuntu 26.04 now installs driver 620 through transitional 615 packages, so the source check stopped every image build. `versions.json` pins driver 620 for the three tiers and CUDA 13.5 for modern and bleeding (#287).
 - A successful review can no longer hide a failed check from another app with the same check name.

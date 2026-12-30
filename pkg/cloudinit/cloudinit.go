@@ -112,19 +112,34 @@ func validateLists(cfg Config) error {
 // userDataHeader precedes the encoded document; cloud-init requires the first line.
 const userDataHeader = "#cloud-config\n# Lusoris Hardened Cloud-Init User-Data\n"
 
+// numberLike matches every value that starts as a number can. It is wider than any YAML
+// number pattern on purpose: the encoder leaves some values plain that PyYAML reads as an integer.
+var numberLike = regexp.MustCompile(`^[-+.0-9]`)
+
+// name is a caller-supplied string that a YAML 1.1 reader must read back as a string.
+type name string
+
+// MarshalYAML quotes a number-like name; the encoder quotes the other ambiguous words.
+func (n name) MarshalYAML() (any, error) {
+	if !numberLike.MatchString(string(n)) {
+		return string(n), nil
+	}
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: string(n), Style: yaml.DoubleQuotedStyle}, nil
+}
+
 // userDataDoc is the user-data document; field order is the emitted key order.
 type userDataDoc struct {
-	Hostname       string           `yaml:"hostname"`
+	Hostname       name             `yaml:"hostname"`
 	FQDN           string           `yaml:"fqdn"`
 	ManageEtcHosts bool             `yaml:"manage_etc_hosts"`
 	Users          []userDataUser   `yaml:"users"`
 	SSHPwauth      bool             `yaml:"ssh_pwauth"`
 	DisableRoot    bool             `yaml:"disable_root"`
-	Timezone       string           `yaml:"timezone"`
+	Timezone       name             `yaml:"timezone"`
 	Growpart       userDataGrowpart `yaml:"growpart"`
 	Mounts         [][]string       `yaml:"mounts,omitempty"`
 	WriteFiles     []userDataFile   `yaml:"write_files,omitempty"`
-	Packages       []string         `yaml:"packages,omitempty"`
+	Packages       []name           `yaml:"packages,omitempty"`
 	FinalMessage   string           `yaml:"final_message"`
 }
 
@@ -151,8 +166,8 @@ type userDataFile struct {
 
 // metaDataDoc is the NoCloud meta-data document.
 type metaDataDoc struct {
-	InstanceID    string `yaml:"instance-id"`
-	LocalHostname string `yaml:"local-hostname"`
+	InstanceID    name `yaml:"instance-id"`
+	LocalHostname name `yaml:"local-hostname"`
 }
 
 func buildUser(cfg Config) userDataUser {
@@ -196,13 +211,13 @@ func platformUserData(platform string) ([][]string, []userDataFile) {
 
 func buildUserDataDoc(cfg Config) userDataDoc {
 	doc := userDataDoc{
-		Hostname:       cfg.Hostname,
+		Hostname:       name(cfg.Hostname),
 		FQDN:           cfg.Hostname + ".local",
 		ManageEtcHosts: true,
 		Users:          []userDataUser{buildUser(cfg)},
 		SSHPwauth:      false,
 		DisableRoot:    true,
-		Timezone:       cfg.Timezone,
+		Timezone:       name(cfg.Timezone),
 		Growpart: userDataGrowpart{
 			Mode:                   "auto",
 			Devices:                []string{"/"},
@@ -210,8 +225,8 @@ func buildUserDataDoc(cfg Config) userDataDoc {
 		},
 		FinalMessage: "The Lusoris system is up, after $UPTIME seconds.",
 	}
-	if len(cfg.ExtraPackages) > 0 {
-		doc.Packages = cfg.ExtraPackages
+	for _, pkg := range cfg.ExtraPackages {
+		doc.Packages = append(doc.Packages, name(pkg))
 	}
 	doc.Mounts, doc.WriteFiles = platformUserData(cfg.Platform)
 	return doc
@@ -249,8 +264,8 @@ func GenerateUserData(cfg Config) (string, error) {
 func renderMetaData(cfg Config) (string, error) {
 	cfg = normalize(cfg)
 	doc := metaDataDoc{
-		InstanceID:    cfg.Hostname + "-01",
-		LocalHostname: cfg.Hostname,
+		InstanceID:    name(cfg.Hostname + "-01"),
+		LocalHostname: name(cfg.Hostname),
 	}
 
 	body, err := encode(doc)
