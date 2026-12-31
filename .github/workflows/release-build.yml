@@ -63,6 +63,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 qemu-utils xorriso squashfs-tools zstd
       - name: Build Image with Packer
+        id: packer-build
         # A GitHub-hosted runner has no nested virtualisation, so /dev/kvm does not
         # exist and QEMU refuses to start, reporting only "Qemu failed to start".
         # Emulation is slower but it is the only accelerator available here; a build
@@ -76,6 +77,13 @@ jobs:
           PKR_VAR_flavor: ${{ matrix.flavor }}
           FLAVOR: ${{ matrix.flavor }}
         run: make build FLAVOR="${FLAVOR}"
+      - name: Show the Serial Console of a Failed Build
+        # Packer reports only "Timeout waiting for SSH" for a machine that hangs while booting.
+        # The job log is public: the tool prints a bounded tail without credentials.
+        if: failure() && steps.packer-build.outcome == 'failure'
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: python3 -I tools/ci/build_console.py "packer/output-images/${FLAVOR}-console.log"
       - name: Boot the Image Once
         # A build that finishes proves only that the provisioners ran. The image boots from
         # a throw-away overlay with a NoCloud seed and passes only when cloud-init writes

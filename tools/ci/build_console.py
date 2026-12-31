@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+# Copyright 2026 Lusoris
+# SPDX-License-Identifier: EUPL-1.2
+"""Print the end of a build machine's serial console, safe for a public job log.
+
+packer/sources.pkr.hcl writes the console to <output_dir>/<flavor>-console.log, beside the
+flavor's directory: Packer deletes that directory when a build fails. The release build runs
+this tool only after a failed build, so a machine that never reached SSH leaves its reason.
+
+At most MAX_LINES lines of MAX_WIDTH characters are printed. Values that look like a credential
+are replaced, control characters are dropped, and every line gets a prefix so that no line the
+guest wrote can act as a workflow command. A missing or empty log is reported, not an error:
+the build has already failed.
+
+Usage:
+  python3 -I tools/ci/build_console.py packer/output-images/FLAVOR-console.log
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import pathlib
+import re
+import sys
+
+MAX_BYTES = 256 * 1024
+MAX_LINES = 200
+MAX_WIDTH = 400
+MASK = "[removed]"
+
+ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b\n]*(?:\x07|\x1b\\)?|[@-Z\\^_])")
+CONTROL = re.compile(r"[^\t\n\x20-\x7e\xa0-\U0010ffff]")
+KEY_BLOCK = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S)
+# The end of a key whose first line lies before the tail.
+KEY_REST = re.compile(r"\A(?:(?!-----BEGIN ).)*?-----END [A-Z ]*PRIVATE KEY-----", re.S)
+# Each pattern keeps its first group, which names the value, and loses the rest. The guest
+# chooses the text, so no pattern may scan a long line again from each of its characters.
+CREDENTIALS = (
+    # password: x, "api_token": "x", ssh-key=x; to the end of the line, a passphrase has spaces.
+    re.compile(r"(?im)((?:passw(?:or)?d|passphrase|secret|token|api[_-]?key|private[_-]?key)[\w-]{0,64}[\"']?[ \t]{0,64}[:=]).+$"),
+    re.compile(r"(?i)(\b(?:bearer|basic)\s+)\S+"),
+    # What chpasswd reads and cloud-init prints for a generated password: a line of user:password.
+    re.compile(r"(?m)^([ \t]*[a-z_][a-z0-9_-]*:)\S+[ \t]*$"),
+    # A crypt(3) hash.
+    re.compile(r"()\$[0-9a-z]{1,8}\$[^\s:]+"),
+    # Key material, tokens and digests: long unbroken runs.
+    re.compile(r"()[A-Za-z0-9+/_]{32,}={0,2}"),
+)  # fmt: skip
+
+
+def read_tail(log: pathlib.Path) -> str:
+    """Return the last MAX_BYTES of the log, without the line the cut goes through."""
+    with log.open("rb") as handle:
+        size = handle.seek(0, os.SEEK_END)
+        handle.seek(max(0, size - MAX_BYTES))
+        tail = handle.read(MAX_BYTES)
+    if size > MAX_BYTES:
+        # The name that marks a value as a credential may lie before the cut.
+        tail = tail.partition(b"\n")[2]
+    return tail.decode("utf-8", errors="replace")
+
+
+def clean(text: str) -> list[str]:
+    """Return the last lines of a console without control characters and credentials."""
+    text = ESCAPE.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
+    text = CONTROL.sub("", text)
+    text = KEY_BLOCK.sub(MASK, KEY_REST.sub(MASK, text))
+    for pattern in CREDENTIALS:
+        text = pattern.sub(lambda match: match[1] + MASK, text)
+    # The runner also acts on "##[command]" in the middle of a line.
+    text = text.replace("##[", "## [")
+    return [line[:MAX_WIDTH].rstrip() for line in text.split("\n") if line.strip()][-MAX_LINES:]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("log", type=pathlib.Path, help="serial console log of the build machine")
+    args = parser.parse_args(argv)
+    try:
+        lines = clean(read_tail(args.log))
+    except OSError as error:
+        print(f"no serial console log: {error.strerror}: {args.log}; the build stopped before QEMU started")
+        return 0
+    if not lines:
+        print(f"the serial console log is empty: {args.log}; the machine wrote nothing")
+        return 0
+    print(f"--- last {len(lines)} lines of the build machine's serial console ---")
+    for line in lines:
+        print(f"| {line}")
+    print("---")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

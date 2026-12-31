@@ -29,6 +29,18 @@ The marker proves that the kernel booted, the root file system mounted, systemd 
 | QEMU exits before the marker | fail at once, with its exit code |
 | Missing file, not `.qcow2`, unknown accelerator | fail before QEMU starts |
 
+## When the build itself hangs
+
+The smoke test needs a finished image. A build machine that stops before SSH opens fails earlier, in Packer, which reports only a timeout. `packer/sources.pkr.hcl` therefore writes the machine's serial console to `packer/output-images/<flavor>-console.log`. The file lies beside the flavor's directory, because Packer deletes that directory when a build fails.
+
+The release build prints the end of that file after a failed build. For a local build, run the same tool or read the file, which the next build of the flavor overwrites:
+
+```bash
+python3 -I tools/ci/build_console.py packer/output-images/base-generic-console.log
+```
+
+It prints at most 200 lines of 400 characters. The job log is public, so [`tools/ci/build_console.py`](https://github.com/tekmora/imago/blob/main/tools/ci/build_console.py) replaces what looks like a password, token, hash or private key with `[removed]`; any unbroken run of 32 or more letters and digits counts as one. Each line starts with `|`, so no guest line can act as a workflow command. [`tests/test_build_console.py`](https://github.com/tekmora/imago/blob/main/tests/test_build_console.py) plants each of these cases.
+
 ## Evidence
 
 - **Live.** The Ubuntu 26.04 cloud image booted to the marker under KVM in 25 s and under emulation (`tcg`) in 95 s on a workstation; its SHA-256 was unchanged afterwards. An empty disk failed at the deadline.
