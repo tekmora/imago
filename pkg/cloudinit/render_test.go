@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 var knownTopLevelKeys = map[string]bool{
@@ -135,8 +135,8 @@ func TestRenderUserDataPlatformOutputs(t *testing.T) {
 	}
 }
 
-// cloud-init reads user-data with PyYAML (YAML 1.1); a plain scalar like yes or 08 would come back
-// as a bool or number there, so the encoder must quote every such string.
+// cloud-init reads user-data with PyYAML (YAML 1.1); a plain scalar like yes or 1_000 would come back
+// as a bool or number there, so such a string must be quoted.
 func TestRenderUserDataQuotesYAML11Ambiguous(t *testing.T) {
 	cfg := DefaultConfig("base-generic")
 	cfg.Hostname = "yes"
@@ -147,4 +147,50 @@ func TestRenderUserDataQuotesYAML11Ambiguous(t *testing.T) {
 	for _, line := range []string{`hostname: "yes"`, `timezone: "1_000"`, `  - "off"`, `  - "08"`, `  - "0.1e3"`} {
 		assert.Contains(t, text, line+"\n")
 	}
+}
+
+// The encoder leaves these plain or quotes them depending on its version; PyYAML reads the plain
+// form of each integer here as a number and refuses 0x_ outright.
+func TestNumberLikeNamesAreQuoted(t *testing.T) {
+	for _, value := range []string{
+		"0x10000000000000000", "+0xFFFFFFFFFFFFFFFF", "99999999999999999999999", "0x_", "0b-01", "0o+7", "3proxy", "+1", "-1",
+	} {
+		cfg := DefaultConfig("base-generic")
+		cfg.Hostname, cfg.Timezone, cfg.ExtraPackages = value, value, []string{value}
+		text, err := renderUserData(cfg)
+		require.NoError(t, err)
+		meta, err := renderMetaData(cfg)
+		require.NoError(t, err)
+
+		quoted := `"` + value + `"` + "\n"
+		assert.Contains(t, text, "\nhostname: "+quoted)
+		assert.Contains(t, text, "\ntimezone: "+quoted)
+		assert.Contains(t, text, "\npackages:\n  - "+quoted)
+		assert.Contains(t, meta, "local-hostname: "+quoted)
+		assert.Contains(t, meta, `instance-id: "`+value+`-01"`+"\n")
+	}
+}
+
+// A name that starts with a letter keeps the plain form.
+func TestOrdinaryNamesStayPlain(t *testing.T) {
+	cfg := DefaultConfig("base-generic")
+	cfg.Hostname, cfg.Timezone, cfg.ExtraPackages = "node-1", "Europe/Berlin", []string{"curl"}
+	text, err := renderUserData(cfg)
+	require.NoError(t, err)
+	for _, line := range []string{"hostname: node-1", "timezone: Europe/Berlin", "  - curl"} {
+		assert.Contains(t, text, line+"\n")
+	}
+}
+
+// TestRenderedValuesStayOnOneLine keeps the encoder from wrapping at a column width.
+func TestRenderedValuesStayOnOneLine(t *testing.T) {
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA0123456789 a comment long enough to pass a width of eighty columns"
+	cfg := DefaultConfig("base-generic")
+	cfg.SSHAuthorizedKeys = []string{key}
+
+	text, err := renderUserData(cfg)
+	require.NoError(t, err)
+
+	assert.Contains(t, text, "- "+key+"\n")
+	assert.Contains(t, text, "    groups: [adm, audio, cdrom, dialout, floppy, video, plugdev, dip, netdev, render, sudo]\n")
 }

@@ -93,7 +93,7 @@ class TestCloudInitDeepMatrix:
             write_files = data.get("write_files", [])
             assert any("hyperv.conf" in str(f) for f in write_files)
 
-    @pytest.mark.parametrize("hostname", ["edge-worker-01", "gw-core", "srv-test"])
+    @pytest.mark.parametrize("hostname", ["edge-worker-01", "gw-core", "srv-test", "yes", "0x10000000000000000"])
     def test_cloudinit_metadata_generation(self, hostname: str) -> None:
         """Verify cloud-init meta-data generates valid instance-id and hostname mappings."""
         res = subprocess.run(
