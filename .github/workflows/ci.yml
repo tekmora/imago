@@ -19,7 +19,7 @@ env:
   PACKER_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   # Praetor engine commit the local hooks and `make verify-all` run. Read by
   # .config/lefthook/engine.sh on the workstation; no job in this workflow uses it.
-  PRAETOR_REF: d8f6cd07ed5545f9cbf9bb9582b8f3776f2027e2
+  PRAETOR_REF: 6db145b9e589649075a5db42d0ce58424a63da21
 
 jobs:
   lint-packer:
