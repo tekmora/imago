@@ -70,7 +70,7 @@ def generate_ipxe(flavor: str, digest: str) -> str:
             f"kernel {valid_flavor}-netboot.vmlinuz "
             f"initrd={valid_flavor}-netboot.initrd ip=dhcp rd.neednet=1 "
             f"root=live:${{cwduri}}{valid_flavor}-root.squashfs "
-            f"imago.root-sha256={valid_digest} fstab=no "
+            f"imago.root-sha256={valid_digest} fstab=no kho=off "
             "console=ttyS0 console=tty0"
         ),
         f"initrd {valid_flavor}-netboot.initrd",

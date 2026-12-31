@@ -34,7 +34,7 @@ def test_generate_ipxe_exact_fixture():
     expected = (
         "#!ipxe\n"
         f"kernel base-generic-netboot.vmlinuz initrd=base-generic-netboot.initrd ip=dhcp rd.neednet=1 "
-        f"root=live:${{cwduri}}base-generic-root.squashfs imago.root-sha256={SAMPLE_DIGEST} fstab=no "
+        f"root=live:${{cwduri}}base-generic-root.squashfs imago.root-sha256={SAMPLE_DIGEST} fstab=no kho=off "
         "console=ttyS0 console=tty0\n"
         "initrd base-generic-netboot.initrd\n"
         "boot\n"
@@ -46,6 +46,13 @@ def test_generate_ipxe_exact_fixture():
     assert lines[1].startswith("kernel base-generic-netboot.vmlinuz")
     assert lines[2] == "initrd base-generic-netboot.initrd"
     assert lines[3] == "boot"
+
+
+@pytest.mark.parametrize("flavor", ["base-generic", "docker-nvidia"])
+def test_generate_ipxe_turns_kexec_handover_off(flavor):
+    """The reservation of kexec handover starves the root download of memory (issue #310)."""
+    arguments = netboot.generate_ipxe(flavor, SAMPLE_DIGEST).splitlines()[1].split()
+    assert [argument for argument in arguments if argument.startswith("kho=")] == ["kho=off"]
 
 
 def test_generate_ipxe_relative_uris_only():

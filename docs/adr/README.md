@@ -43,7 +43,7 @@ Once an ADR reaches status **Accepted**, its text is immutable. If architectural
 | [0031](0031-fail-closed-build-dispatch.md) | Fail-Closed Build Dispatch | Accepted | 2026-10-17 |
 | [0032](0032-local-packer-executor.md) | Local Packer Executor | Accepted | 2026-10-17 |
 | [0033](0033-aegis-build-workflow.md) | Aegis OS Image Build and Release Workflow | Accepted | 2026-10-17 |
-| [0034](0034-ipxe-netboot.md) | iPXE Netboot Assets and Root Integrity | Accepted | 2026-10-17 |
+| [0034](0034-ipxe-netboot.md) | iPXE Netboot Assets and Root Integrity | Accepted; decision 4 amended by [0043](0043-netboot-turns-kexec-handover-off.md) | 2026-10-17 |
 | [0035](0035-required-checks-wait-only-for-gate-workflows.md) | Required Checks Wait Only for Gate Workflows | Accepted | 2026-10-19 |
 | [0036](0036-required-checks-clock-starts-at-check-start.md) | Required Checks Count Run Time, Not Queue Time | Accepted | 2026-10-19 |
 | [0037](0037-release-build-in-reusable-workflow-with-provenance.md) | Release Build in Reusable Workflow with SLSA v1 Build Level 3 Provenance | Accepted | 2026-10-19 |
@@ -51,3 +51,4 @@ Once an ADR reaches status **Accepted**, its text is immutable. If architectural
 | [0040](0040-release-stays-a-draft-until-its-assets-are-signed.md) | A Release Stays a Draft Until Its Assets Are Signed | Accepted | 2026-12-28 |
 | [0041](0041-required-checks-accept-a-skipped-bot-review.md) | Required Checks Accept a Skipped Bot Review | Accepted | 2026-12-29 |
 | [0042](0042-hindsight-plugin-replaces-the-repository-bridge.md) | The Hindsight Plugin Replaces the Repository Bridge | Accepted | 2026-12-31 |
+| [0043](0043-netboot-turns-kexec-handover-off.md) | Netboot Turns Kexec Handover Off | Accepted | 2026-12-31 |

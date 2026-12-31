@@ -4,7 +4,7 @@ Date: 2026-10-17
 
 ## Status
 
-Accepted. Implements issue #5.
+Accepted. Implements issue #5. Decision 4 is amended by [ADR-0043](0043-netboot-turns-kexec-handover-off.md).
 
 ## Context
 

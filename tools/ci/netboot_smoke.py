@@ -11,10 +11,11 @@ reaches the multi-user marker on the serial console.
 In a negative run (--expect-mismatch), verifies that a wrong imago.root-sha256 digest
 triggers an immediate 'imago-netroot: root sha256 mismatch' error and refuses to mount.
 
-RAM allocation: 4096 MiB (4 GiB). Netboot operates completely diskless: the kernel, initrd,
-entire fetched root squashfs (~605 MiB to ~1.5 GiB) in tmpfs, page cache for the loop device,
-and the writable overlayfs all reside concurrently in RAM. 2048 MiB risks OOM killer during
-root transition; 4096 MiB provides safe headroom.
+RAM allocation: 4096 MiB (4 GiB). Netboot operates completely diskless: the unpacked initrd,
+the fetched root squashfs (1.4 GiB for base-generic, 2.0 GiB for docker-nvidia) and the writable
+overlay share the RAM. The generated script passes kho=off, without which the kernel reserves
+memory for kexec handover that the root download cannot use (issue #310). With it, the largest
+flavor measured, docker-nvidia, booted at 2816 MiB and ran out of memory at 2560 MiB.
 
 All networking uses 192.0.2.x (RFC 5737 TEST-NET-1 documentation range), never RFC 1918.
 
