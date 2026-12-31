@@ -128,9 +128,12 @@ dhcp
 chain https://boot.example.com/imago/base-generic.ipxe
 ```
 
+The script needs iPXE 2.0.0 or later, or a build that contains commit `88c2a01e` (2024-03-19): iPXE 1.21.1 does not know `${cwduri}`.
+
 The script loads the kernel and initrd from its own directory (`${cwduri}`) and boots with `root=live:<directory>/<flavor>-root.squashfs`. Before the root is mounted, the initrd compares the fetched squashfs with the `imago.root-sha256=` value in the script. A missing, malformed or different value stops the boot with `imago-netroot: root sha256 missing`, `malformed` or `mismatch` on the console; no option skips the check.
 
-- **RAM**: the host holds the squashfs and its writable overlay in RAM. Plan for the squashfs size (about 605 MiB for `base-generic`; the release job summary lists every flavor) plus the overlay and the workload; the CI netboot test gives the guest 4 GiB.
+- **RAM**: the host holds the squashfs and its writable overlay in RAM. Plan for the squashfs size (1462 MiB for `base-generic`; the release job summary lists every flavor) plus the overlay and the workload. The smallest guests that booted in a test without a workload had 2048 MiB for `base-generic`, 2560 MiB for `base-nvidia-modern` and 2816 MiB for `docker-nvidia`; the CI netboot test gives the guest 4 GiB.
+- **Kexec handover**: the script passes `kho=off`. The image's kernel otherwise reserves memory for kexec handover at boot ([ADR-0043](../adr/0043-netboot-turns-kexec-handover-off.md)), more with a larger initrd, and the root download cannot use it: `docker-nvidia` ran out of memory with 4 GiB. Keep the argument if you write your own `kernel` line, unless the host uses kexec handover and has the memory for it.
 - **State**: every change lives in the overlay and is lost at reboot.
 - **Disks**: the script passes `fstab=no`, so the booted host ignores the image's `/etc/fstab` entries for the `BOOT` and `UEFI` disk partitions it does not have. Mount local disks with systemd mount units or cloud-init `mounts:` instead.
 - **cloud-init**: the script passes no data source. Add `ds=nocloud;s=https://boot.example.com/seed/` to the `kernel` line of a copy of the script to give the host a NoCloud seed; the copy no longer matches `SHA256SUMS`, but it keeps the `imago.root-sha256=` value, so the squashfs is still checked at boot.
