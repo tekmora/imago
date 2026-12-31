@@ -1,14 +1,5 @@
 {
   "mcpServers": {
-    "hindsight": {
-      "command": "python",
-      "args": ["scripts/hindsight_mcp_server.py"],
-      "env": {
-        "HINDSIGHT_URL": "http://127.0.0.1:8888",
-        "HINDSIGHT_BANK": "lusoris-cloud-images",
-        "HINDSIGHT_API_KEY": "${HINDSIGHT_API_KEY:-}"
-      }
-    },
     "cauda-kb": {
       "serverUrl": "http://127.0.0.1:38001/mcp"
     },
