@@ -110,7 +110,7 @@ Every value written into the YAML passes an allow-list first, and the generator 
 | `--flavor` | a flavor of the catalog |
 | timezone, SSH keys, packages (library callers) | an IANA zone name; a single-line OpenSSH public key; a Debian package name |
 
-Accepted values are then serialized by the `go.yaml.in/yaml/v4` encoder from typed Go structs, never by string concatenation, so a value can never open a new key even if an allow-list were too wide. SSH keys are trimmed and blank ones dropped. Every caller-supplied string written reads back as the same string in a YAML 1.1 reader such as cloud-init's PyYAML: the generator quotes a hostname, time zone or package name that starts like a number (`08`, `1_000`, `0x10`), and the encoder quotes words such as `yes` and `off`. `cloud-init metadata` applies the same hostname rule.
+Accepted values are then serialized by the `go.yaml.in/yaml/v4` encoder from typed Go structs, never by string concatenation, so a value can never open a new key even if an allow-list were too wide. SSH keys are trimmed and blank ones dropped. Every value written reads back as the same string in a YAML 1.1 reader such as cloud-init's PyYAML: the generator quotes a hostname, time zone or package name that starts like a number (`08`, `1_000`, `0x10`), and the encoder quotes words such as `yes` and `off`. `cloud-init metadata` applies the same hostname rule.
 
 ### 2.4 Local Builds and Plan Validation (`build`)
 
