@@ -134,6 +134,7 @@ nav:
       - "0034: iPXE Netboot": adr/0034-ipxe-netboot.md
       - "0035: Required Checks Wait Only for Gate Workflows": adr/0035-required-checks-wait-only-for-gate-workflows.md
       - "0040: A Release Stays a Draft Until Its Assets Are Signed": adr/0040-release-stays-a-draft-until-its-assets-are-signed.md
+      - "0042: The Hindsight Plugin Replaces the Repository Bridge": adr/0042-hindsight-plugin-replaces-the-repository-bridge.md
       - "0018: NAS & Storage Appliance Ecosystem": adr/0018-nas-and-storage-appliance-ecosystem.md
   - Engineering & Governance:
       - Engineering Principles: principles.md

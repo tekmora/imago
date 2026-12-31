@@ -22,7 +22,7 @@ Once an ADR reaches status **Accepted**, its text is immutable. If architectural
 | [0010](0010-container-ecosystem-runtimes-and-tooling.md) | Modern Container Runtimes, Lazy-Pulling Snapshotters, and Zero-Footprint Diagnostic Tooling | Accepted | 2026-09-10 |
 | [0011](0011-enterprise-golden-image-compliance-and-lifecycle.md) | Enterprise Golden Image Hardening, Compliance Crosswalk, and Lifecycle Governance | Accepted | 2026-09-10 |
 | [0012](0012-universal-arch-containerd2-and-dualstack-hardening.md) | Universal Architecture Portability, Containerd 2.x CRI Modernization, and Dual-Stack Hardening | Accepted | 2026-09-10 |
-| [0013](0013-hindsight-semantic-memory-mcp.md) | Persistent Cross-Session Memory via Hindsight Semantic Backend & MCP Architecture | Accepted | 2026-09-10 |
+| [0013](0013-hindsight-semantic-memory-mcp.md) | Persistent Cross-Session Memory via Hindsight Semantic Backend & MCP Architecture | Superseded by [0042](0042-hindsight-plugin-replaces-the-repository-bridge.md) | 2026-09-10 |
 | [0014](0014-automated-dependency-management-renovate.md) | Automated Dependency & Security Governance via Zero-Noise Renovate and Native CodeQL | Accepted | 2026-09-10 |
 | [0015](0015-progressive-agent-skills-and-staged-mcp-operations.md) | Progressive Disclosure Agent Skills & Two-Phase Staged MCP Mutation Guardrails | Accepted | 2026-09-10 |
 | [0016](0016-hypervisor-and-image-runtime-optimizations.md) | Hypervisor, Storage, and Runtime Image Optimization Architecture | Accepted | 2026-09-10 |
@@ -50,3 +50,4 @@ Once an ADR reaches status **Accepted**, its text is immutable. If architectural
 | [0038](0038-scope-of-the-provisioner-pin-reader.md) | Scope of the Provisioner Pin Reader | Accepted | 2026-11-26 |
 | [0040](0040-release-stays-a-draft-until-its-assets-are-signed.md) | A Release Stays a Draft Until Its Assets Are Signed | Accepted | 2026-12-28 |
 | [0041](0041-required-checks-accept-a-skipped-bot-review.md) | Required Checks Accept a Skipped Bot Review | Accepted | 2026-12-29 |
+| [0042](0042-hindsight-plugin-replaces-the-repository-bridge.md) | The Hindsight Plugin Replaces the Repository Bridge | Accepted | 2026-12-31 |

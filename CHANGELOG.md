@@ -234,6 +234,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The own Hindsight bridge (issue #240): `scripts/hindsight_mcp_server.py`, `scripts/tunnel_hindsight.py`, their tests and the `hindsight` server in `.mcp.json` and `.agents/mcp_config.json`. Hindsight is a memory service for coding agents, and its own plugin now stores and recalls. ADR-0042 supersedes ADR-0013. An existing `.workingdir/memory/hindsight-local-buffer.json` stays where it is.
 - The `[tool.codespell]` block in `pyproject.toml`. codespell reads `.codespellrc` after
   `pyproject.toml`, and both set the same two keys, so the block had no effect: a typo
   planted in a path only the block skipped was still reported. `.codespellrc` stays the one
