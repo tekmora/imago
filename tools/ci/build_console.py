@@ -19,6 +19,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import itertools
 import os
 import pathlib
 import re
@@ -31,6 +32,8 @@ MASK = "[removed]"
 
 ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b\n]*(?:\x07|\x1b\\)?|[@-Z\\^_])")
 CONTROL = re.compile(r"[^\t\n\x20-\x7e\xa0-\U0010ffff]")
+# systemd redraws "[ ***  ] Job x/start running (41s / no limit)" twice a second while it waits.
+WAITING = re.compile(r"\[[ *]{6}\] ")
 KEY_BLOCK = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S)
 # The end of a key whose first line lies before the tail.
 KEY_REST = re.compile(r"\A(?:(?!-----BEGIN ).)*?-----END [A-Z ]*PRIVATE KEY-----", re.S)
@@ -38,8 +41,8 @@ KEY_REST = re.compile(r"\A(?:(?!-----BEGIN ).)*?-----END [A-Z ]*PRIVATE KEY-----
 # chooses the text, so no pattern may scan a long line again from each of its characters.
 CREDENTIALS = (
     # password: x, "api_token": "x", ssh-key=x; to the end of the line, a passphrase has spaces.
-    re.compile(r"(?im)((?:passw(?:or)?d|passphrase|secret|token|api[_-]?key|private[_-]?key)[\w-]{0,64}[\"']?[ \t]{0,64}[:=]).+$"),
-    re.compile(r"(?i)(\b(?:bearer|basic)\s+)\S+"),
+    re.compile(r"(?im)((?:authorization|passw(?:or)?d|passphrase|secret|token|api[_-]?key|private[_-]?key)[\w-]{0,64}[\"']?[ \t]{0,64}[:=]).+$"),
+    re.compile(r"(?i)(\bbearer\s+)\S+"),
     # What chpasswd reads and cloud-init prints for a generated password: a line of user:password.
     re.compile(r"(?m)^([ \t]*[a-z_][a-z0-9_-]*:)\S+[ \t]*$"),
     # A crypt(3) hash.
@@ -70,7 +73,11 @@ def clean(text: str) -> list[str]:
         text = pattern.sub(lambda match: match[1] + MASK, text)
     # The runner also acts on "##[command]" in the middle of a line.
     text = text.replace("##[", "## [")
-    return [line[:MAX_WIDTH].rstrip() for line in text.split("\n") if line.strip()][-MAX_LINES:]
+    lines = [line[:MAX_WIDTH].rstrip() for line in text.split("\n") if line.strip()]
+    # Of a run of redrawn lines only the last counts; a long hang would push out its own cause.
+    pairs = itertools.zip_longest(lines, lines[1:], fillvalue="")
+    kept = [line for line, after in pairs if not (WAITING.match(line) and WAITING.match(after))]
+    return kept[-MAX_LINES:]
 
 
 def main(argv: list[str] | None = None) -> int:

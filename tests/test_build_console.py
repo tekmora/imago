@@ -74,7 +74,8 @@ def test_kernel_lines_are_printed(tmp_path: Path) -> None:
         ("PKR_VAR_ssh_password=hunter2", "hunter2"),
         ("api-key = hunter2", "hunter2"),
         ("GITHUB_TOKEN=ghx_short", "ghx_short"),
-        ("Authorization: Bearer abc.def-ghi", "abc.def-ghi"),
+        ("Authorization: Basic YTpi", "YTpi"),
+        ("sent bearer abc.def-ghi", "abc.def-ghi"),
         ("ubuntu:hunter2", "hunter2"),
         ("set hash $6$saltsalt$abcDEF./123:19000:0:", "saltsalt"),
         ("clone with ghp_" + "a1B2" * 9, "a1B2"),
@@ -89,6 +90,19 @@ def test_credentials_are_removed(tmp_path: Path, line: str, secret: str) -> None
     assert secret not in output
     assert build_console.MASK in output
     assert KERNEL in output
+
+
+def test_ordinary_boot_lines_stay_whole(tmp_path: Path) -> None:
+    line = "[  OK  ] Reached target basic.target - Basic System."
+    assert f"| {line}\n" in run(written(tmp_path, f"{line}\n"))
+
+
+def test_a_long_wait_does_not_push_out_its_cause(tmp_path: Path) -> None:
+    waiting = [f"\x1b[K[ \x1b[31m***\x1b[0m  ] Job x.service/start running ({n}s / no limit)\r" for n in range(1800)]
+    output = run(written(tmp_path, f"{KERNEL}\n" + "\n".join(waiting) + "\n[  OK  ] Finished x.service.\n"))
+    assert KERNEL in output
+    assert "(1799s / no limit)" in output
+    assert "(1798s / no limit)" not in output
 
 
 @pytest.mark.parametrize("split", ["\x1b[1m", "\x00", "\x07"])

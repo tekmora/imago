@@ -39,7 +39,7 @@ The release build prints the end of that file after a failed build. For a local 
 python3 -I tools/ci/build_console.py packer/output-images/base-generic-console.log
 ```
 
-It prints at most 200 lines of 400 characters. The job log is public, so [`tools/ci/build_console.py`](https://github.com/tekmora/imago/blob/main/tools/ci/build_console.py) replaces what looks like a password, token, hash or private key with `[removed]`; any unbroken run of 32 or more letters and digits counts as one. Each line starts with `|`, so no guest line can act as a workflow command. [`tests/test_build_console.py`](https://github.com/tekmora/imago/blob/main/tests/test_build_console.py) plants each of these cases.
+It prints at most 200 lines of 400 characters. While systemd waits for a job it redraws one line twice a second; of such a run only the last line is printed. The job log is public, so [`tools/ci/build_console.py`](https://github.com/tekmora/imago/blob/main/tools/ci/build_console.py) replaces what looks like a password, token, hash or private key with `[removed]`; any unbroken run of 32 or more letters and digits counts as one. Each line starts with `|`, so no guest line can act as a workflow command. [`tests/test_build_console.py`](https://github.com/tekmora/imago/blob/main/tests/test_build_console.py) plants each of these cases.
 
 ## Evidence
 
