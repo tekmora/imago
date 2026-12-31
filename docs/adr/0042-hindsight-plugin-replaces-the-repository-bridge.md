@@ -31,5 +31,6 @@ An image forge does not need to maintain a memory client.
 ## References
 
 - [ADR-0013](0013-hindsight-semantic-memory-mcp.md): the superseded bridge.
+- Hindsight plugin: npm package `@vectorize-io/hindsight-coding-agents` 0.10.1, its session hooks and the tools `hindsight_search_pages` and `hindsight_reflect`, read 2026-12-31.
 - Hindsight 1.4.1, `hindsight-docs/static/openapi.json` at tag `v1.4.1` of the `vectorize-io/hindsight` repository, read 2026-12-31.
 - `.mcp.json`, `.agents/mcp_config.json`, `tests/test_mcp_manifests.py`, issue #240.
