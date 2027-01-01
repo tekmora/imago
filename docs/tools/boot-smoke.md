@@ -29,6 +29,28 @@ The marker proves that the kernel booted, the root file system mounted, systemd 
 | QEMU exits before the marker | fail at once, with its exit code |
 | Missing file, not `.qcow2`, unknown accelerator | fail before QEMU starts |
 
+## When the build itself hangs
+
+The smoke test needs a finished image. A build machine that stops before SSH opens fails earlier, in Packer, which reports only a timeout. `packer/sources.pkr.hcl` therefore writes the machine's serial console to `packer/output-images/<flavor>-console.log`. The file lies beside the flavor's directory, because Packer deletes that directory when a build fails.
+
+The release build prints the end of that file after a failed build. The name follows the Packer variable `flavor`, which a local `make build` leaves at `base-generic` unless you set it. The next build under the same name overwrites the file once QEMU starts; a build that fails earlier leaves the old one. For a local build, set the variable and run the same tool:
+
+```bash
+PKR_VAR_flavor=base-generic make build FLAVOR=base-generic
+python3 -I tools/ci/build_console.py packer/output-images/base-generic-console.log
+```
+
+It reads the last 4 MiB of the file and prints at most 200 lines of 400 characters. While systemd waits for a job it redraws one line up to three times a second; only the last 30 of these lines are printed. Of what remains, the tool looks at the last 256 KiB.
+
+The job log is public, so [`tools/ci/build_console.py`](https://github.com/tekmora/imago/blob/main/tools/ci/build_console.py) replaces what looks like a credential with `[removed]`. The filter goes by name and shape. It is a second defence, not a proof: keep real credentials off the console, because a short secret without a known name or shape is printed.
+
+- **By name:** the rest of a line after a known word and the next `:` or `=` within 128 characters, even when only a message follows. The known words are `password`, `passwd`, `passphrase`, `passcode`, `pwd`, `psk`, `secret`, `token`, `authorization`, and `key` behind `access`, `api`, `client`, `encryption`, `private` or `signing`; `pass` and `pw` count directly before the `:` or `=`. They also count inside a longer name such as `DB_PASSWORD`, but `Bypass` is a kernel message. The value after `bearer`, `sshpass -p`, `--password`, `--passwd`, `--token` and `--secret` is removed too. Any other name is not known. Such a word inside the name of a systemd unit, a Python file or a cloud-init stage is exempt only in the known forms of their messages, for example `run-secrets.mount: Failed with result`; any other text after the name is removed. A few common messages that say why a boot failed are exempt too.
+- **By position:** the rest of a line after `name:` when the name is lowercase, no space follows the colon, and the name stands at the start of a line, after a colon and a space, or behind `echo` or `printf`; and the password in a web address.
+- **By shape:** hashes, private keys, and unbroken runs of 32 or more letters, digits, `+`, `/`, `_` and `-` that are not made of short words, as kernel symbols are. In a path below a system directory such as `/usr` or `/var`, each name is judged alone. A private key with only its first or only its last line in the log takes all text after or before it along.
+- **By character:** everything outside printable ASCII; an ellipsis becomes three dots and a space.
+
+Each console line is printed behind a `|`, so no guest line can act as a workflow command. [`tests/test_build_console.py`](https://github.com/tekmora/imago/blob/main/tests/test_build_console.py) plants a credential for each rule and holds ordinary boot lines that must stay whole.
+
 ## Evidence
 
 - **Live.** The Ubuntu 26.04 cloud image booted to the marker under KVM in 25 s and under emulation (`tcg`) in 95 s on a workstation; its SHA-256 was unchanged afterwards. An empty disk failed at the deadline.
