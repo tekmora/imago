@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_regression_guards import build_steps, qemu_source, step_running, variable_default
+from tests.test_regression_guards import build_steps, hcl_attribute, qemu_source, step_running, variable_default
 from tools.ci import build_console
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -42,7 +42,8 @@ def written(tmp_path: Path, text: str) -> Path:
 
 
 def test_packer_writes_the_console_beside_the_directory_it_deletes() -> None:
-    assert 'qemuargs = [["-serial", "file:${var.output_dir}/${var.flavor}-console.log"]]' in qemu_source()
+    expected = '[["-serial", "file:${var.output_dir}/${var.flavor}-console.log"]]'
+    assert hcl_attribute(qemu_source(), "qemuargs") == expected
 
 
 def test_workflow_shows_the_console_only_after_a_failed_build() -> None:
@@ -77,6 +78,14 @@ def test_kernel_lines_are_printed(tmp_path: Path) -> None:
         ("Authorization: Basic YTpi", "YTpi"),
         ("sent bearer abc.def-ghi", "abc.def-ghi"),
         ("ubuntu:hunter2", "hunter2"),
+        ("[   12.3] cloud-init[800]: ubuntu:hunter2", "hunter2"),
+        ("+ echo ubuntu:hunter2 | chpasswd", "hunter2"),
+        ("ubuntu:hunter2 trailing", "hunter2"),
+        ("fetch https://user:hunter2@example.org/x", "hunter2"),
+        ("Password for ubuntu: hunter2", "hunter2"),
+        ("The password is: hunter2", "hunter2"),
+        ("pwd=hunter2", "hunter2"),
+        ("sshpass -p hunter2 ssh host", "hunter2"),
         ("set hash $6$saltsalt$abcDEF./123:19000:0:", "saltsalt"),
         ("clone with ghp_" + "a1B2" * 9, "a1B2"),
         (f"ssh-ed25519 {BODY} root@imago", BODY),
@@ -92,8 +101,16 @@ def test_credentials_are_removed(tmp_path: Path, line: str, secret: str) -> None
     assert KERNEL in output
 
 
-def test_ordinary_boot_lines_stay_whole(tmp_path: Path) -> None:
-    line = "[  OK  ] Reached target basic.target - Basic System."
+@pytest.mark.parametrize(
+    "line",
+    [
+        "[  OK  ] Reached target basic.target - Basic System.",
+        "[    1.2] pci 0000:00:01.0: [8086:7000] type 00 class 0x060100",
+        "[    1.3] systemd[1]: Started ssh.service - OpenBSD Secure Shell server.",
+        "[    1.4] cloud-init[800]: Get:1 https://archive.example.org/ubuntu resolute InRelease",
+    ],
+)
+def test_ordinary_boot_lines_stay_whole(tmp_path: Path, line: str) -> None:
     assert f"| {line}\n" in run(written(tmp_path, f"{line}\n"))
 
 
@@ -105,7 +122,22 @@ def test_a_long_wait_does_not_push_out_its_cause(tmp_path: Path) -> None:
     assert "(1798s / no limit)" not in output
 
 
-@pytest.mark.parametrize("split", ["\x1b[1m", "\x00", "\x07"])
+def test_a_bare_carriage_return_ends_a_line(tmp_path: Path) -> None:
+    assert f"| first\n| {KERNEL}\n" in run(written(tmp_path, f"first\r{KERNEL}\r"))
+
+
+def test_only_the_tail_of_a_large_log_is_read(tmp_path: Path) -> None:
+    log = tmp_path / "large.log"
+    with log.open("wb") as handle:
+        handle.write(b"first line\n")
+        handle.truncate(8 * build_console.MAX_BYTES)
+        handle.seek(0, 2)
+        handle.write(f"\n{KERNEL}\n".encode())
+    assert len(build_console.read_tail(log)) <= build_console.MAX_BYTES
+    assert KERNEL in run(log)
+
+
+@pytest.mark.parametrize("split", ["\x1b[1m", "\x1b(B", "\x00", "\x07"])
 def test_control_characters_cannot_hide_a_credential(tmp_path: Path, split: str) -> None:
     assert "hunter2" not in run(written(tmp_path, f"pass{split}word: hunter2\n"))
 
@@ -148,7 +180,10 @@ def test_output_is_bounded(tmp_path: Path) -> None:
     assert printed[-1].startswith("| line 2999 ")
 
 
-@pytest.mark.parametrize("unit", ["x", "token", "bearer ", " ", "\n", "\x1b[1", "$1$", "a:", "-----BEGIN "])
+@pytest.mark.parametrize(
+    "unit",
+    ["x", "token", "bearer ", "pwd ", "sshpass -p", "://a:", "a-", " ", "\n", "\x1b[1", "$1$", "a:", "-----BEGIN "],
+)
 def test_repetitive_guest_text_is_filtered_in_linear_time(tmp_path: Path, unit: str) -> None:
     log = written(tmp_path, unit * (build_console.MAX_BYTES // len(unit)))
     command = [sys.executable, "-I", str(SCRIPT), str(log)]

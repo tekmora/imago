@@ -468,9 +468,15 @@ tar() {
   echo "tar $*" >> "$SANDBOX_ROOT/journal_cmds.log"
   # Like the real command, read the archive from a pipe unless the options name a file.
   case "$1" in
-    -*f*) ;;
-    *) cat >/dev/null ;;
+    [!-]*f*) return 0 ;;
   esac
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      -[!-]*f* | -f* | --file*) return 0 ;;
+    esac
+  done
+  cat >/dev/null
   return 0
 }
 export -f tar

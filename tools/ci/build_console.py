@@ -30,7 +30,7 @@ MAX_LINES = 200
 MAX_WIDTH = 400
 MASK = "[removed]"
 
-ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b\n]*(?:\x07|\x1b\\)?|[@-Z\\^_])")
+ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b\n]*(?:\x07|\x1b\\)?|[ -/]+[0-~]|[@-Z\\^_])")
 CONTROL = re.compile(r"[^\t\n\x20-\x7e\xa0-\U0010ffff]")
 # systemd redraws "[ ***  ] Job x/start running (41s / no limit)" twice a second while it waits.
 WAITING = re.compile(r"\[[ *]{6}\] ")
@@ -40,11 +40,14 @@ KEY_REST = re.compile(r"\A(?:(?!-----BEGIN ).)*?-----END [A-Z ]*PRIVATE KEY-----
 # Each pattern keeps its first group, which names the value, and loses the rest. The guest
 # chooses the text, so no pattern may scan a long line again from each of its characters.
 CREDENTIALS = (
-    # password: x, "api_token": "x", ssh-key=x; to the end of the line, a passphrase has spaces.
-    re.compile(r"(?im)((?:authorization|passw(?:or)?d|passphrase|secret|token|api[_-]?key|private[_-]?key)[\w-]{0,64}[\"']?[ \t]{0,64}[:=]).+$"),
+    # password: x, "api_token": "x", Password for root: x; to the end of the line, a passphrase has spaces.
+    re.compile(r"(?im)((?:authorization|passw(?:or)?d|\bpwd|passphrase|secret|token|api[_-]?key|private[_-]?key)[^\n:=]{0,128}[:=]).+$"),
     re.compile(r"(?i)(\bbearer\s+)\S+"),
-    # What chpasswd reads and cloud-init prints for a generated password: a line of user:password.
-    re.compile(r"(?m)^([ \t]*[a-z_][a-z0-9_-]*:)\S+[ \t]*$"),
+    re.compile(r"(\bsshpass[ \t]+-p)[ \t]*\S+"),
+    # What chpasswd reads and cloud-init prints for a generated password: user:password, also behind
+    # a log prefix or a traced echo. "name:text" that is no password goes too; a URL stays.
+    re.compile(r"((?<![\w./:-])[a-z_][a-z0-9_-]{0,64}:)(?!//)\S+"),
+    re.compile(r"(://[^\s/:@]{0,64}:)[^\s/@]+(?=@)"),
     # A crypt(3) hash.
     re.compile(r"()\$[0-9a-z]{1,8}\$[^\s:]+"),
     # Key material, tokens and digests: long unbroken runs.
