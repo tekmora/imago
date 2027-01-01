@@ -250,6 +250,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Test suite: the mocked `debconf-set-selections` and `tar` read their input as the real commands do. Before, the writer could end with SIGPIPE, and `79-appliance-game.sh` then failed its test now and then.
 - A build machine that hangs before SSH now leaves a cause (#322): `packer/sources.pkr.hcl` writes its serial console to `<output_dir>/<flavor>-console.log`, and `release-build.yml` prints the last 200 lines after a failed build. `tools/ci/build_console.py` removes credentials first, because the job log is public.
 - Netboot of flavors with a large initrd no longer runs out of memory (#310): the generated iPXE script passes `kho=off`. The image's kernel reserves memory for kexec handover by default, which the root download cannot use, so `docker-nvidia` failed with 4 GiB of RAM. It now boots from 2816 MiB, `base-nvidia-modern` from 2560 MiB and `base-generic` from 2048 MiB. `docs/platforms/baremetal.md` gives these values, the correct squashfs size and the iPXE version the script needs. ADR 0043 records the decision.
 - Cloud-init generator: a hostname, time zone or package name that starts like a number is always quoted. Before, a value such as `0x10000000000000000` was written plain and PyYAML, which cloud-init uses, read it as a number. The text of such a name can gain quotes; its value stays the string that was given.

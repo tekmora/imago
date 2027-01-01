@@ -1023,6 +1023,18 @@ class TestProvisionersFailClosed:
         assert res.returncode != 0, f"{script_name} ignored a failed {failing_command}"
         assert res.has_command(failing_command), f"{failing_command} was never reached"
 
+    @pytest.mark.parametrize("command", ["debconf-set-selections", "tar -xz -C /usr/local/bin cdebug"])
+    def test_mock_reads_its_input_like_the_real_command(self, tmp_path: Path, require_bash, command: str) -> None:
+        """A mock that left its input unread would end the writer with SIGPIPE (141) now and then.
+
+        1 MiB is more than a pipe holds, so the writer always fails if nothing reads.
+        """
+        script = tmp_path / "pipe.sh"
+        script.write_text(f"head -c 1048576 /dev/zero | sudo {command}\n", encoding="utf-8", newline="\n")
+        res = MockSandbox(tmp_path).run_script(script)
+        assert res.returncode == 0, f"Script failed with stderr: {res.stderr}"
+        assert command in res.commands_log
+
     def test_group_membership_is_requested(self, tmp_path: Path, require_bash) -> None:
         """The mocked usermod records the call, so it never reaches the host's real usermod."""
         sandbox = MockSandbox(tmp_path)

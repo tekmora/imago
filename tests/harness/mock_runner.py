@@ -262,6 +262,8 @@ export -f apt-key
 
 debconf-set-selections() {
   echo "debconf-set-selections $*" >> "$SANDBOX_ROOT/journal_cmds.log"
+  # The real command reads its input; leaving it unread ends the writer with SIGPIPE.
+  cat >/dev/null
   mock_status debconf-set-selections
 }
 export -f debconf-set-selections
@@ -464,6 +466,11 @@ export -f install
 
 tar() {
   echo "tar $*" >> "$SANDBOX_ROOT/journal_cmds.log"
+  # Like the real command, read the archive from a pipe unless the options name a file.
+  case "$1" in
+    -*f*) ;;
+    *) cat >/dev/null ;;
+  esac
   return 0
 }
 export -f tar
