@@ -41,18 +41,26 @@ KEY_REST = re.compile(r"\A(?:(?!-----BEGIN ).)*?-----END [A-Z ]*PRIVATE KEY-----
 # chooses the text, so no pattern may scan a long line again from each of its characters.
 CREDENTIALS = (
     # password: x, "api_token": "x", Password for root: x; to the end of the line, a passphrase has spaces.
-    re.compile(r"(?im)((?:authorization|passw(?:or)?d|\bpwd|passphrase|secret|token|api[_-]?key|private[_-]?key)[^\n:=]{0,128}[:=]).+$"),
+    re.compile(r"(?im)((?:authorization|(?<!/etc/)passw(?:or)?d|\bpwd(?!=/[^;\n]{0,200} ; USER=)|passphrase|secret|token|api[_-]?key|private[_-]?key)[^\n:=]{0,128}[:=]).+$"),
     re.compile(r"(?i)(\bbearer\s+)\S+"),
-    re.compile(r"(\bsshpass[ \t]+-p)[ \t]*\S+"),
-    # What chpasswd reads and cloud-init prints for a generated password: user:password, also behind
-    # a log prefix or a traced echo. "name:text" that is no password goes too; a URL stays.
-    re.compile(r"((?<![\w./:-])[a-z_][a-z0-9_-]{0,64}:)(?!//)\S+"),
-    re.compile(r"(://[^\s/:@]{0,64}:)[^\s/@]+(?=@)"),
+    re.compile(r"(\bsshpass\b[^\n]{0,64}?[ \t]-p)[ \t]*\S+"),
+    re.compile(r"(?i)(--(?:password|passwd|token|secret)[ \t]+)\S+"),
+    # What chpasswd reads and cloud-init prints for a generated password: user:password, at the start
+    # of a line, behind a log prefix or behind a traced echo. Elsewhere "name:text" is a message.
+    re.compile(r"(?m)((?:^[ \t]*|: |\b(?:echo|printf) )[\"']?[a-z_][a-z0-9_.-]{0,64}:)(?!//)\S+"),
+    re.compile(r"(://[^\s/:@]{0,64}:)\S{1,128}(?=@)"),
     # A crypt(3) hash.
     re.compile(r"()\$[0-9a-z]{1,8}\$[^\s:]+"),
-    # Key material, tokens and digests: long unbroken runs.
-    re.compile(r"()[A-Za-z0-9+/_]{32,}={0,2}"),
 )  # fmt: skip
+# Key material, tokens and digests are long unbroken runs. So are kernel symbols and paths, which
+# name the cause of a hang; those consist of short words in one case, with an optional capital.
+RUN = re.compile(r"[A-Za-z0-9+/_]{32,}={0,2}")
+WORD = re.compile(r"[A-Z]?[a-z0-9]{0,15}|[A-Z0-9]{1,16}")
+
+
+def mask_run(match: re.Match[str]) -> str:
+    """Keep a long run that is a symbol or a path, mask any other."""
+    return match[0] if all(map(WORD.fullmatch, re.split(r"[+/_]", match[0]))) else MASK
 
 
 def read_tail(log: pathlib.Path) -> str:
@@ -63,7 +71,7 @@ def read_tail(log: pathlib.Path) -> str:
         tail = handle.read(MAX_BYTES)
     if size > MAX_BYTES:
         # The name that marks a value as a credential may lie before the cut.
-        tail = tail.partition(b"\n")[2]
+        tail = tail.partition(b"\n")[2] or b"(the last line is longer than the part that is read)"
     return tail.decode("utf-8", errors="replace")
 
 
@@ -74,6 +82,7 @@ def clean(text: str) -> list[str]:
     text = KEY_BLOCK.sub(MASK, KEY_REST.sub(MASK, text))
     for pattern in CREDENTIALS:
         text = pattern.sub(lambda match: match[1] + MASK, text)
+    text = RUN.sub(mask_run, text)
     # The runner also acts on "##[command]" in the middle of a line.
     text = text.replace("##[", "## [")
     lines = [line[:MAX_WIDTH].rstrip() for line in text.split("\n") if line.strip()]
@@ -89,8 +98,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         lines = clean(read_tail(args.log))
+    except FileNotFoundError:
+        print(f"no serial console log: {args.log}; the build stopped before QEMU started")
+        return 0
     except OSError as error:
-        print(f"no serial console log: {error.strerror}: {args.log}; the build stopped before QEMU started")
+        print(f"the serial console log cannot be read: {error.strerror}: {args.log}")
         return 0
     if not lines:
         print(f"the serial console log is empty: {args.log}; the machine wrote nothing")

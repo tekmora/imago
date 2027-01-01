@@ -86,6 +86,12 @@ def test_kernel_lines_are_printed(tmp_path: Path) -> None:
         ("The password is: hunter2", "hunter2"),
         ("pwd=hunter2", "hunter2"),
         ("sshpass -p hunter2 ssh host", "hunter2"),
+        ("sshpass -v -p hunter2 ssh host", "hunter2"),
+        ("kubeadm join --token hunter2", "hunter2"),
+        ("john.doe:hunter2", "hunter2"),
+        ("https://user:pa/hunter2@example.org", "hunter2"),
+        ("digest " + "0a1b2c3d" * 8, "0a1b2c3d"),
+        ("key " + "aGVsbG8+d29ybGQ/" * 3, "aGVsbG8"),
         ("set hash $6$saltsalt$abcDEF./123:19000:0:", "saltsalt"),
         ("clone with ghp_" + "a1B2" * 9, "a1B2"),
         (f"ssh-ed25519 {BODY} root@imago", BODY),
@@ -108,6 +114,14 @@ def test_credentials_are_removed(tmp_path: Path, line: str, secret: str) -> None
         "[    1.2] pci 0000:00:01.0: [8086:7000] type 00 class 0x060100",
         "[    1.3] systemd[1]: Started ssh.service - OpenBSD Secure Shell server.",
         "[    1.4] cloud-init[800]: Get:1 https://archive.example.org/ubuntu resolute InRelease",
+        "[    1.5] cloud-init[800]: fetch failed: https://archive.example.org/ubuntu",
+        "[  123.4]  entry_SYSCALL_64_after_hwframe+0x76/0x7e",
+        "[  123.4]  ? __x64_sys_finit_module+0x1f/0x30",
+        "[  123.4]  asm_sysvec_apic_timer_interrupt+0x1a/0x20",
+        "cloud-init[800]: Failed running /var/lib/cloud/instance/scripts/runcmd [1]",
+        "Failed to open /etc/passwd: No such file or directory",
+        "sudo: root : TTY=console ; PWD=/root ; USER=root ; COMMAND=/usr/sbin/sshd",
+        "Cloud-init v. 26.2 running 'modules:final' at Thu, 31 Dec 2026 20:11:01 +0000.",
     ],
 )
 def test_ordinary_boot_lines_stay_whole(tmp_path: Path, line: str) -> None:
@@ -137,7 +151,7 @@ def test_only_the_tail_of_a_large_log_is_read(tmp_path: Path) -> None:
     assert KERNEL in run(log)
 
 
-@pytest.mark.parametrize("split", ["\x1b[1m", "\x1b(B", "\x00", "\x07"])
+@pytest.mark.parametrize("split", ["\x1b[1m", "\x1b(B", "\x1b]0;title\x07", "\x1bM", "\x00", "\x07"])
 def test_control_characters_cannot_hide_a_credential(tmp_path: Path, split: str) -> None:
     assert "hunter2" not in run(written(tmp_path, f"pass{split}word: hunter2\n"))
 
@@ -182,7 +196,26 @@ def test_output_is_bounded(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "unit",
-    ["x", "token", "bearer ", "pwd ", "sshpass -p", "://a:", "a-", " ", "\n", "\x1b[1", "$1$", "a:", "-----BEGIN "],
+    [
+        "x",
+        "token",
+        "bearer ",
+        "pwd ",
+        "sshpass -p",
+        "sshpass ",
+        "--token ",
+        "PWD=/",
+        "echo ",
+        "a_",
+        "://a:",
+        "a-",
+        " ",
+        "\n",
+        "\x1b[1",
+        "$1$",
+        "a:",
+        "-----BEGIN ",
+    ],
 )
 def test_repetitive_guest_text_is_filtered_in_linear_time(tmp_path: Path, unit: str) -> None:
     log = written(tmp_path, unit * (build_console.MAX_BYTES // len(unit)))
@@ -194,3 +227,12 @@ def test_repetitive_guest_text_is_filtered_in_linear_time(tmp_path: Path, unit: 
 def test_missing_and_empty_logs_are_named(tmp_path: Path) -> None:
     assert "no serial console log" in run(tmp_path / "absent.log")
     assert "log is empty" in run(written(tmp_path, ""))
+
+
+def test_a_log_that_cannot_be_read_is_not_called_missing(tmp_path: Path) -> None:
+    assert "cannot be read" in run(tmp_path)
+
+
+def test_one_endless_line_is_not_called_an_empty_log(tmp_path: Path) -> None:
+    output = run(written(tmp_path, "x" * (build_console.MAX_BYTES + 100) + "\n"))
+    assert "longer than the part that is read" in output
