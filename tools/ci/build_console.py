@@ -34,14 +34,17 @@ ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b\n]*(?:\x07|\x1b\\)
 CONTROL = re.compile(r"[^\t\n\x20-\x7e\xa0-\U0010ffff]")
 # systemd redraws "[ ***  ] Job x/start running (41s / no limit)" twice a second while it waits.
 WAITING = re.compile(r"\[[ *]{6}\] ")
-KEY_BLOCK = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S)
+KEY_BLOCK = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|\Z)", re.S
+)
 # The end of a key whose first line lies before the tail.
-KEY_REST = re.compile(r"\A(?:(?!-----BEGIN ).)*?-----END [A-Z ]*PRIVATE KEY-----", re.S)
+KEY_REST = re.compile(r"\A(?:(?!-----BEGIN ).)*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----", re.S)
 # Each pattern keeps its first group, which names the value, and loses the rest. The guest
 # chooses the text, so no pattern may scan a long line again from each of its characters.
 CREDENTIALS = (
     # password: x, "api_token": "x", Password for root: x; to the end of the line, a passphrase has spaces.
-    re.compile(r"(?im)((?:authorization|(?<!/etc/)passw(?:or)?d|\bpwd(?!=/[^;\n]{0,200} ; USER=)|passphrase|secret|token|api[_-]?key|private[_-]?key)[^\n:=]{0,128}[:=]).+$"),
+    # The two messages are what passwd and chpasswd say when they fail.
+    re.compile(r"(?im)((?:authorization|(?<!/etc/)passw(?:or)?d(?!: (?:Authentication token manipulation error|\(user ))|\b(?:\w{1,32}_)?pass(?=[ \t]*[:=])|\bpwd(?!=/[^;\n]{0,200} ; USER=)|passphrase|secret|token|api[_-]?key|private[_-]?key)[^\n:=]{0,128}[:=]).+$"),
     re.compile(r"(?i)(\bbearer\s+)\S+"),
     re.compile(r"(\bsshpass\b[^\n]{0,64}?[ \t]-p)[ \t]*\S+"),
     re.compile(r"(?i)(--(?:password|passwd|token|secret)[ \t]+)\S+"),
@@ -52,15 +55,26 @@ CREDENTIALS = (
     # A crypt(3) hash.
     re.compile(r"()\$[0-9a-z]{1,8}\$[^\s:]+"),
 )  # fmt: skip
-# Key material, tokens and digests are long unbroken runs. So are kernel symbols and paths, which
-# name the cause of a hang; those consist of short words in one case, with an optional capital.
-RUN = re.compile(r"[A-Za-z0-9+/_]{32,}={0,2}")
-WORD = re.compile(r"[A-Z]?[a-z0-9]{0,15}|[A-Z0-9]{1,16}")
+# Key material, tokens and digests are long unbroken runs. So are paths and kernel symbols, which
+# name the cause of a hang. A path starts at a directory of the root file system, and each of its
+# names is judged alone. A symbol consists of short words in one case, with an optional capital;
+# the kernel also prints ranges of addresses.
+LONG = re.compile(
+    r"(?P<path>(?<![\w+=])/(?:bin|boot|dev|etc|home|lib|mnt|opt|proc|root|run|sbin|snap|srv|sys|tmp|usr|var)"
+    r"(?:/[\w.+@%~-]+)+)|[A-Za-z0-9+/_-]{32,}={0,2}"
+)
+NAME = re.compile(r"[\w+-]{32,}")
+WORD = re.compile(r"[A-Z]?[a-z0-9]{0,15}|[A-Z0-9]{1,16}|0x[0-9a-f]{1,16}")
 
 
 def mask_run(match: re.Match[str]) -> str:
-    """Keep a long run that is a symbol or a path, mask any other."""
-    return match[0] if all(map(WORD.fullmatch, re.split(r"[+/_]", match[0]))) else MASK
+    """Keep a long run that consists of short words, mask any other."""
+    return match[0] if all(map(WORD.fullmatch, re.split(r"[+/_-]", match[0]))) else MASK
+
+
+def mask_long(match: re.Match[str]) -> str:
+    """Judge a path name by name and any other run as a whole."""
+    return NAME.sub(mask_run, match[0]) if match["path"] else mask_run(match)
 
 
 def read_tail(log: pathlib.Path) -> str:
@@ -82,7 +96,7 @@ def clean(text: str) -> list[str]:
     text = KEY_BLOCK.sub(MASK, KEY_REST.sub(MASK, text))
     for pattern in CREDENTIALS:
         text = pattern.sub(lambda match: match[1] + MASK, text)
-    text = RUN.sub(mask_run, text)
+    text = LONG.sub(mask_long, text)
     # The runner also acts on "##[command]" in the middle of a line.
     text = text.replace("##[", "## [")
     lines = [line[:MAX_WIDTH].rstrip() for line in text.split("\n") if line.strip()]
