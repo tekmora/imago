@@ -1,4 +1,4 @@
-# Paperclip Operating Rules (cordanaLLM/imago)
+# Paperclip Operating Rules (tekmora/imago)
 
 ## Operating Contract
 
