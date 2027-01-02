@@ -55,6 +55,9 @@
             "context": "Strict MkDocs Build"
           },
           {
+            "context": "Praetor Engine Audit"
+          },
+          {
             "context": "Secret \u0026 Privacy Leak Scan"
           },
           {

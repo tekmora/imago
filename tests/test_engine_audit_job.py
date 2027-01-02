@@ -179,7 +179,10 @@ def test_good_engine_audit_workflow_passes() -> None:
         (lambda w: w["jobs"][JOB_ID].update({"continue-on-error": True}), "job declares 'continue-on-error'"),
         (lambda w: w["jobs"][JOB_ID].update({"permissions": {"contents": "write"}}), "exceed contents: read"),
         (lambda w: w["jobs"][JOB_ID].update({"env": {"GH_TOKEN": "x"}}), "job declares 'env'"),
-        (lambda w: w["jobs"][JOB_ID].update({"defaults": {"run": {"working-directory": "cmd"}}}), "declares 'defaults'"),
+        (
+            lambda w: w["jobs"][JOB_ID].update({"defaults": {"run": {"working-directory": "cmd"}}}),
+            "declares 'defaults'",
+        ),
         (lambda w: w["jobs"][JOB_ID]["steps"][-1].update({"continue-on-error": True}), "continue-on-error"),
         (lambda w: w["jobs"][JOB_ID]["steps"][-1].update({"continue-on-error": "${{ true }}"}), "continue-on-error"),
         (
@@ -204,10 +207,8 @@ def test_good_engine_audit_workflow_passes() -> None:
             "expected commands",
         ),
         (
-            lambda w: (
-                w["jobs"][JOB_ID]["steps"].__setitem__(
-                    slice(-2, None), [w["jobs"][JOB_ID]["steps"][-1], w["jobs"][JOB_ID]["steps"][-2]]
-                )
+            lambda w: w["jobs"][JOB_ID]["steps"].__setitem__(
+                slice(-2, None), [w["jobs"][JOB_ID]["steps"][-1], w["jobs"][JOB_ID]["steps"][-2]]
             ),
             "expected commands",
         ),
