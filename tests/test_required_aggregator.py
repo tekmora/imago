@@ -267,7 +267,7 @@ def required_contexts() -> list[str]:
 def test_required_contexts_name_no_toolchain_version():
     """A version bump from the update bot must not rename a required check."""
     contexts = required_contexts()
-    assert len(contexts) == 19
+    assert len(contexts) == 20
     assert [name for name in contexts if VERSION.search(name)] == []
 
 
