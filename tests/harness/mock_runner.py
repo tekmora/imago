@@ -470,15 +470,20 @@ tar() {
   echo "tar $*" >> "$SANDBOX_ROOT/journal_cmds.log"
   # Like the real command, read the archive from a pipe unless it is created or the options name a file.
   case "$1" in
-    --create | -[!-]*c* | -c* | [!-]*c*) return 0 ;;
-  esac
-  case " $* " in
-    *"f - "* | *" --file=- "* | *" --file - "*) cat >/dev/null; return 0 ;;
-  esac
-  case "$1" in
-    [!-]*f*) return 0 ;;
+    c* | [!-]*c*) return 0 ;;
   esac
   local arg
+  for arg in "$@"; do
+    case "$arg" in
+      --create | -[!-]*c* | -c*) return 0 ;;
+    esac
+  done
+  case " $* " in
+    *"f - "* | *" -"*"f- "* | *" --file=- "* | *" --file - "*) cat >/dev/null; return 0 ;;
+  esac
+  case "$1" in
+    f* | [!-]*f*) return 0 ;;
+  esac
   for arg in "$@"; do
     case "$arg" in
       -[!-]*f* | -f* | --file*) return 0 ;;

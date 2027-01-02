@@ -1024,7 +1024,7 @@ class TestProvisionersFailClosed:
         assert res.has_command(failing_command), f"{failing_command} was never reached"
 
     @pytest.mark.parametrize(
-        "command", ["debconf-set-selections", "tar -xz -C /usr/local/bin cdebug", "tar -xzf - -C /opt"]
+        "command", ["debconf-set-selections", "tar -xz -C /usr/local/bin cdebug", "tar -xzf - -C /opt", "tar -xzf-"]
     )
     def test_mock_reads_its_input_like_the_real_command(self, tmp_path: Path, require_bash, command: str) -> None:
         """A mock that left its input unread would end the writer with SIGPIPE (141) now and then.
@@ -1038,7 +1038,17 @@ class TestProvisionersFailClosed:
         assert command in res.commands_log
 
     @pytest.mark.parametrize(
-        "command", ["debconf-set-selections answers", "tar -czf - etc", "tar -c etc", "tar -xzf a.tgz"]
+        "command",
+        [
+            "debconf-set-selections answers",
+            "tar -czf - etc",
+            "tar -C / -czf - etc",
+            "tar -C / -zcf - etc",
+            "tar -C / --create --file=- etc",
+            "tar czf - etc",
+            "tar -c etc",
+            "tar -xzf a.tgz",
+        ],
     )
     def test_mock_leaves_input_alone_that_the_real_command_does_not_read(
         self, tmp_path: Path, require_bash, command: str

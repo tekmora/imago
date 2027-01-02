@@ -77,9 +77,10 @@ CREDENTIALS = (
     re.compile(r"(\bsshpass\b[^\n]{0,64}?[ \t]-p)[ \t]*" + VALUE),
     re.compile(r"(?i)(--(?:password|passwd|token|secret)[ \t]+)" + VALUE),
     # What chpasswd reads and cloud-init prints for a generated password: user:password, at the start
-    # of a line, behind a log prefix or behind a traced echo. Elsewhere "name:text" is a message.
+    # of a line, with or without a kernel timestamp, behind "program: " or behind a traced echo.
+    # Elsewhere "name:text" is a message.
     # To the end of the line as well: this password may have spaces.
-    re.compile(r"(?m)((?:^[ \t]*|: |\becho (?:-\w{1,8} ){0,3})[\"']?[a-z_][a-z0-9_.-]{0,64}:)(?!//)\S.*$"),
+    re.compile(r"(?m)((?:^(?:\[[ \d.]{1,20}\] )?[ \t]*|: |\becho (?:-\w{1,8} ){0,3})[\"']?[a-z_][a-z0-9_.-]{0,64}:)(?!//)\S.*$"),
     # printf takes its values behind a format, in any number of arguments.
     re.compile(r"(?m)(\bprintf )\S.*$"),
     # user:password in an address. A port stays: digits, and no "@" before the next space or
@@ -128,7 +129,10 @@ def mask_nested(text: str) -> str:
 
 def after_cut(text: str) -> str:
     """Drop the line a cut went through and its indented rest: the name of a credential may lie before it."""
-    return NESTED_REST.sub("", text.partition("\n")[2]) or "(the last line is longer than the part that is read)"
+    return (
+        NESTED_REST.sub("", text.partition("\n")[2])
+        or "(nothing is left behind the cut: one long line, or only indented lines)"
+    )
 
 
 def read_tail(log: pathlib.Path) -> str:
@@ -172,15 +176,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("log", type=pathlib.Path, help="serial console log of the build machine")
     args = parser.parse_args(argv)
     try:
-        lines = clean(read_tail(args.log))
+        text = read_tail(args.log)
     except FileNotFoundError:
         print(f"no serial console log: {args.log}; the build stopped before QEMU started")
         return 0
     except OSError as error:
         print(f"the serial console log cannot be read: {error.strerror}: {args.log}")
         return 0
-    if not lines:
+    if not text:
         print(f"the serial console log is empty: {args.log}; the machine wrote nothing")
+        return 0
+    lines = clean(text)
+    if not lines:
+        print(f"the serial console log holds no readable text: {args.log}")
         return 0
     print(f"--- last {len(lines)} lines of the build machine's serial console ---")
     for line in lines:

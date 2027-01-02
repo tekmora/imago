@@ -127,6 +127,7 @@ def test_kernel_lines_are_printed(tmp_path: Path) -> None:
         ("kubeadm join --token 'hunter2", "hunter2"),
         ("passwd.service: new password: hunter2", "hunter2"),
         ("cc_set_passwords.py[DEBUG]: password=hunter2", "hunter2"),
+        ("[   12.3] ubuntu:hunter2", "hunter2"),
         ("DATA=/aGVsbG8d29ybGQaGVsbG8d29ybGQaGVsbG8", "aGVsbG8"),
         ("https://user:" + "abc.def-" * 40 + "hunter2@example.org", "hunter2"),
         ("https://user:12345@example.org", "12345"),
@@ -196,6 +197,17 @@ def test_an_indented_value_cut_from_its_name_is_removed(tmp_path: Path, start: s
     assert f"| {KERNEL}\n" in output
 
 
+def test_an_indented_value_cut_from_its_name_by_the_read_is_removed(tmp_path: Path) -> None:
+    """The redrawn lines behind the value are dropped, so the second cut does not remove it."""
+    redraw = "[ ***  ] Job x.service/start running (41s / no limit)\n"
+    redraws = redraw * ((build_console.READ_BYTES - build_console.MAX_BYTES // 2) // len(redraw))
+    filler = "  correct horse\n" * (build_console.MAX_BYTES // 14)
+    output = run(written(tmp_path, f"password: |\n{filler}  hunter2\n{redraws}{KERNEL}\n"))
+    assert "hunter2" not in output
+    assert "correct horse" not in output
+    assert f"| {KERNEL}\n" in output
+
+
 @pytest.mark.parametrize(
     "line",
     [
@@ -210,6 +222,7 @@ def test_an_indented_value_cut_from_its_name_is_removed(tmp_path: Path, start: s
         "[  123.4]  asm_sysvec_apic_timer_interrupt+0x1a/0x20",
         "cloud-init[800]: Failed running /var/lib/cloud/instance/scripts/runcmd [1]",
         'File "/usr/lib/python3/dist-packages/cloudinit/sources/DataSourceNoCloud.py", line 120, in _get_data',
+        'File "/usr/lib/python3/dist-packages/cloudinit/config/cc_set_passwords.py", line 120, in handle: failed',
         "read /var/lib/NetworkManager/NetworkManager-intern.conf",
         "name=/var/lib/NetworkManager/NetworkManager-intern.conf",
         "Failed to load file:///var/lib/NetworkManager/NetworkManager-intern.conf",
@@ -467,10 +480,15 @@ def test_missing_and_empty_logs_are_named(tmp_path: Path) -> None:
     assert "log is empty" in run(written(tmp_path, ""))
 
 
+@pytest.mark.parametrize("text", ["\x00\x00", "\x1b[1m\x1b[0m", "\n\n"])
+def test_a_log_without_readable_text_is_not_called_empty(tmp_path: Path, text: str) -> None:
+    assert "holds no readable text" in run(written(tmp_path, text))
+
+
 def test_a_log_that_cannot_be_read_is_not_called_missing(tmp_path: Path) -> None:
     assert "cannot be read" in run(tmp_path)
 
 
 def test_one_endless_line_is_not_called_an_empty_log(tmp_path: Path) -> None:
     output = run(written(tmp_path, "x" * (build_console.MAX_BYTES + 100) + "\n"))
-    assert "longer than the part that is read" in output
+    assert "nothing is left behind the cut: one long line" in output
