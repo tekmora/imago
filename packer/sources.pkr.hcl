@@ -30,6 +30,10 @@ source "qemu" "image" {
   # seal that fails leaves the machine running, so the build times out instead of
   # shipping an image whose build password still works.
   shutdown_command = "echo '${var.ssh_password}' | sudo -S sh -c 'rm -f /etc/sudoers.d/90-cloud-init-users && passwd -l ubuntu && shutdown -P now'"
+
+  # The machine's serial console, so a build that never reaches SSH leaves a cause. The file
+  # lies beside output_directory, which Packer deletes when a build fails.
+  qemuargs = [["-serial", "file:${var.output_dir}/${var.flavor}-console.log"]]
 }
 
 # Proxmox VE Template Clone Builder
