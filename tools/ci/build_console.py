@@ -43,6 +43,11 @@ KEY_BLOCK = re.compile(
 )
 # An end without a beginning, once whole keys are gone: the first line lies before the tail.
 KEY_REST = re.compile(r"\A.*-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----", re.S)
+# The start of a line up to its text, behind what the kernel and a service put before it.
+PREFIX = r"(?:\[[ \d.]{1,20}\] )?(?:[\w.-]{1,64}\[\d{1,10}\]: )?"
+# A YAML list may stand as deep as its name, so its dash counts as one more step.
+INDENT = re.compile(PREFIX + r"(?P<depth>[ \t]*(?:-(?=[ \t]))?)")
+NESTED_REST = re.compile(r"\A(?:(?:" + PREFIX + r"(?:[ \t]|- )[^\n]*)?\n)+(?:" + PREFIX + r"(?:[ \t]|- )[^\n]*\Z)?")
 VALUE = r"""(?:'[^'\n]*'|"[^"\n]*"|\S+)"""
 # A unit, a Python file or a cloud-init stage with such a word in its name reports a state, no value.
 # Only the known forms of these messages count: "token.path: x" can be a setting as well.
@@ -59,19 +64,24 @@ REPORTER = (
     r"|\.py(?:\[[A-Z]{1,16}\]: |\", line \d))"
     r"|s: (?:(?:SUCCESS|WARN|FAIL): |running (?:modules|config)-))"
 )
+# password: x, "api_token": "x", Password for root: x. The two messages are what passwd and chpasswd
+# say when they fail. "Bypass:" is a kernel message.
+NAMED = r"(?:authorization|(?<!/etc/)passw(?:or)?d(?!: (?:Authentication token manipulation error|\(user ))|(?<!by)(?:pass|pw)(?=[\\\"' \t]{0,8}[:=])|pwd(?!=/[^;\n]{0,200} ; USER=)|passphrase|passcode|psk|secret|token|(?:access|api|client|encryption|private|signing)[ _-]?key)" + REPORTER + r"[^\n:=]{0,128}[:=]"  # fmt: skip
+NAMED_LINE = re.compile("(?i)" + NAMED)
 # Each pattern keeps its first group, which names the value, and loses the rest. The guest
 # chooses the text, so no pattern may scan a long line again from each of its characters.
 CREDENTIALS = (
-    # password: x, "api_token": "x", Password for root: x; to the end of the line, a passphrase has spaces.
-    # The two messages are what passwd and chpasswd say when they fail. "Bypass:" is a kernel message.
-    re.compile(r"(?im)((?:authorization|(?<!/etc/)passw(?:or)?d(?!: (?:Authentication token manipulation error|\(user ))|(?<!by)(?:pass|pw)(?=[\\\"' \t]{0,8}[:=])|pwd(?!=/[^;\n]{0,200} ; USER=)|passphrase|passcode|psk|secret|token|(?:access|api|client|encryption|private|signing)[ _-]?key)" + REPORTER + r"[^\n:=]{0,128}[:=]).+$"),
+    # To the end of the line: a passphrase has spaces.
+    re.compile("(?im)(" + NAMED + ").+$"),
     re.compile(r"(?i)(\bbearer\s+)\S+"),
     re.compile(r"(\bsshpass\b[^\n]{0,64}?[ \t]-p)[ \t]*" + VALUE),
     re.compile(r"(?i)(--(?:password|passwd|token|secret)[ \t]+)" + VALUE),
     # What chpasswd reads and cloud-init prints for a generated password: user:password, at the start
     # of a line, behind a log prefix or behind a traced echo. Elsewhere "name:text" is a message.
     # To the end of the line as well: this password may have spaces.
-    re.compile(r"(?m)((?:^[ \t]*|: |\b(?:echo|printf) (?:-\w{1,8} ){0,3})[\"']?[a-z_][a-z0-9_.-]{0,64}:)(?!//)\S.*$"),
+    re.compile(r"(?m)((?:^[ \t]*|: |\becho (?:-\w{1,8} ){0,3})[\"']?[a-z_][a-z0-9_.-]{0,64}:)(?!//)\S.*$"),
+    # printf takes its values behind a format, in any number of arguments.
+    re.compile(r"(?m)(\bprintf )\S.*$"),
     # user:password in an address. A port stays: digits, and no "@" before the next space or
     # double quote. An address in brackets has no user.
     re.compile(r"""(?m)(://(?!\[)[^\s/:"]{0,200}:)(?!\d{1,5}(?!\w)[^\s@"]{0,200}(?:[\s"]|$))\S+"""),
@@ -100,9 +110,25 @@ def mask_long(match: re.Match[str]) -> str:
     return NAME.sub(mask_run, match[0]) if match["path"] else mask_run(match)
 
 
+def mask_nested(text: str) -> str:
+    """Mask the lines below a named credential that are indented deeper: YAML puts long values there."""
+    lines = text.split("\n")
+    limit = None
+    for number, line in enumerate(lines):
+        if not line.strip():
+            continue
+        start = INDENT.match(line)
+        depth = len(start["depth"])
+        if limit is not None and depth > limit:
+            lines[number] = start[0] + MASK
+        else:
+            limit = depth if NAMED_LINE.search(line) else None
+    return "\n".join(lines)
+
+
 def after_cut(text: str) -> str:
-    """Drop the line a cut went through: the name that marks a credential may lie before the cut."""
-    return text.partition("\n")[2] or "(the last line is longer than the part that is read)"
+    """Drop the line a cut went through and its indented rest: the name of a credential may lie before it."""
+    return NESTED_REST.sub("", text.partition("\n")[2]) or "(the last line is longer than the part that is read)"
 
 
 def read_tail(log: pathlib.Path) -> str:
@@ -131,6 +157,7 @@ def clean(text: str) -> list[str]:
     if len(text) > MAX_BYTES:
         text = after_cut(text[-MAX_BYTES:])
     text = KEY_REST.sub(MASK, KEY_BLOCK.sub(MASK, text))
+    text = mask_nested(text)
     for pattern in CREDENTIALS:
         text = pattern.sub(lambda match: match[1] + MASK, text)
     text = LONG.sub(mask_long, text)

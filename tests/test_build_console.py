@@ -106,6 +106,11 @@ def test_kernel_lines_are_printed(tmp_path: Path) -> None:
         ("db_pwd: hunter2", "hunter2"),
         ("+ echo 'ubuntu:correct horse battery' | chpasswd", "horse"),
         ("+ echo -n ubuntu:hunter2 | chpasswd", "hunter2"),
+        (r"+ printf '%s\n' ubuntu:hunter2", "hunter2"),
+        (r"+ printf '%s:%s\n' ubuntu hunter2", "hunter2"),
+        ("+ printf ubuntu:hunter2", "hunter2"),
+        ("mysql --passwd hunter2 db", "hunter2"),
+        ("login --secret hunter2", "hunter2"),
         ("+ chpasswd <<< 'ubuntu:correct horse'", "horse"),
         ("ubuntu:correct horse battery", "battery"),
         ("token.path: hunter2", "hunter2"),
@@ -156,6 +161,39 @@ def test_credentials_are_removed(tmp_path: Path, line: str, secret: str) -> None
     assert secret not in output
     assert build_console.MASK in output
     assert KERNEL in output
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "password: |\n  hunter2\n",
+        "password: >-\n  correct\n\n  hunter2\n",
+        "password:\n  hunter2\n",
+        "password: correct\n  hunter2\n",
+        "  - name: a\n    token: |\n      correct\n        hunter2\n",
+        "[   12.3] cloud-init[800]: password: |\n[   12.3] cloud-init[800]:   hunter2\n",
+        "cloud-init[800]: password: |\n  hunter2\n",
+        "passwords:\n- correct\n- hunter2\n",
+    ],
+)
+def test_an_indented_value_goes_with_its_name(tmp_path: Path, block: str) -> None:
+    output = run(written(tmp_path, f"{block}[   13.0] Run /init as init process\n"))
+    assert "hunter2" not in output
+    assert "correct" not in output
+    assert "| [   13.0] Run /init as init process\n" in output
+
+
+def test_a_line_of_the_same_depth_as_a_name_stays(tmp_path: Path) -> None:
+    output = run(written(tmp_path, "  password: x\n  shell: /bin/sh\nusers:\n  - default\n"))
+    assert "|   shell: /bin/sh\n| users:\n|   - default\n" in output
+
+
+@pytest.mark.parametrize("start", ["  ", "- ", "[   12.3] cloud-init[800]:   "])
+def test_an_indented_value_cut_from_its_name_is_removed(tmp_path: Path, start: str) -> None:
+    filler = f"{start}correct horse\n" * 20000
+    output = run(written(tmp_path, f"password: |\n{filler}{start}hunter2\n{KERNEL}\n"))
+    assert "hunter2" not in output
+    assert f"| {KERNEL}\n" in output
 
 
 @pytest.mark.parametrize(
